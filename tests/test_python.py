@@ -59,6 +59,11 @@ def test_poetry_constraints(constraint: str, expected: list[int]):
     assert _allowed(constraint) == expected
 
 
+def test_an_exact_patch_release_allows_its_series():
+    specs = [packaging.specifiers.SpecifierSet('==3.12.4')]
+    assert [m for m in range(8, 14) if python_select._allows(specs, (3, m))] == [12]
+
+
 def test_bounds_inside_a_minor_series_allow_that_series():
     specs = [packaging.specifiers.SpecifierSet('>=3.10.6,<3.12.3')]
     assert [m for m in range(8, 14) if python_select._allows(specs, (3, m))] == [10, 11, 12]
@@ -113,6 +118,53 @@ def test_requires_python_none_when_absent_or_unusable(tmp_path: pathlib.Path, te
     if text is not None:
         _pyproject(tmp_path, text)
     assert python_select.requires_python(tmp_path) is None
+
+
+def test_requires_python_uses_poetry_when_project_has_no_lower_bound(tmp_path: pathlib.Path):
+    _pyproject(
+        tmp_path,
+        '[project]\nrequires-python = "<3.12"\n[tool.poetry.dependencies]\npython = "^3.10"\n',
+    )
+    specs = python_select.requires_python(tmp_path)
+    # Poetry's lower bound, and requires-python's upper bound.
+    assert [m for m in range(8, 14) if python_select._allows(specs, (3, m))] == [10, 11]
+
+
+def test_requires_python_keeps_a_project_upper_bound_without_poetry(tmp_path: pathlib.Path):
+    _pyproject(tmp_path, '[project]\nrequires-python = "<3.12"\n')
+    specs = python_select.requires_python(tmp_path)
+    assert specs is not None
+    assert [str(s) for s in specs] == ['<3.12']
+
+
+# ---- lowest_allowed ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('constraint', 'expected'),
+    [
+        ('>=3.12,<4.0', (3, 12)),
+        ('>=3.11', (3, 11)),
+        ('==3.12.4', (3, 12)),
+        ('~=3.11', (3, 11)),
+        # 3.10.1 and later satisfy this.
+        ('>3.10', (3, 10)),
+        ('>3.10.99', (3, 11)),
+        ('>=3.10,>=3.12', (3, 12)),
+        ('<4.0', None),
+    ],
+)
+def test_lowest_allowed(constraint: str, expected: tuple[int, int] | None):
+    assert python_select.lowest_allowed(_specs(constraint)) == expected
+
+
+def test_lowest_allowed_takes_the_oldest_alternative():
+    specs = python_select._parse(python_select._poetry_to_pep440('>=3.12 || ~3.10'))
+    assert python_select.lowest_allowed(specs) == (3, 10)
+
+
+def test_lowest_allowed_without_a_constraint():
+    assert python_select.lowest_allowed(None) is None
 
 
 # ---- choose ------------------------------------------------------------------

@@ -89,44 +89,81 @@ def _poetry_to_pep440(constraint: str) -> list[str]:
 def requires_python(repo: pathlib.Path) -> list[packaging.specifiers.SpecifierSet] | None:
     """Return the charm's Python constraint, or ``None`` if it doesn't declare one.
 
-    The constraint is a list of alternatives, any of which is enough. It comes
-    from ``[project] requires-python``, or failing that from Poetry's
-    ``python`` dependency. A constraint that can't be parsed counts as no
-    constraint, so the charm still gets the preferred version.
+    See `constraint_from_pyproject`. A ``pyproject.toml`` that is missing or
+    can't be read counts as no constraint.
     """
     try:
         parsed = tomllib.loads((repo / 'pyproject.toml').read_text())
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return None
-    texts: list[str] = []
+    specs = constraint_from_pyproject(parsed)
+    if specs is None:
+        logger.debug('no usable Python constraint in %s', repo)
+    return specs
+
+
+def constraint_from_pyproject(
+    parsed: dict[str, Any],
+) -> list[packaging.specifiers.SpecifierSet] | None:
+    """Return the Python constraint in a parsed ``pyproject.toml``, or ``None``.
+
+    The constraint is a list of alternatives, any of which is enough. It comes
+    from ``[project] requires-python`` when that has a lower bound. Otherwise
+    Poetry's ``python`` dependency is used, narrowed by any upper bound in
+    ``requires-python``: a Poetry project can have ``requires-python = "<4"``
+    alongside ``python = "^3.10"``. A constraint that can't be parsed counts as
+    no constraint, so the charm still gets the preferred version.
+    """
     project: dict[str, Any] = parsed.get('project', {})
     declared = project.get('requires-python')
-    if isinstance(declared, str):
-        texts = [declared]
-    else:
-        poetry: dict[str, Any] = parsed.get('tool', {}).get('poetry', {})
-        python_dep: Any = poetry.get('dependencies', {}).get('python')
-        if isinstance(python_dep, dict):
-            python_dep = python_dep.get('version')
-        if isinstance(python_dep, str):
-            texts = _poetry_to_pep440(python_dep)
+    specs = _parse([declared]) if isinstance(declared, str) else None
+    if specs is not None and lowest_allowed(specs) is not None:
+        return specs
+    poetry: dict[str, Any] = parsed.get('tool', {}).get('poetry', {})
+    python_dep: Any = poetry.get('dependencies', {}).get('python')
+    if isinstance(python_dep, dict):
+        python_dep = python_dep.get('version')
+    poetry_specs = _parse(_poetry_to_pep440(python_dep)) if isinstance(python_dep, str) else None
+    if poetry_specs is None:
+        return specs
+    if specs is None:
+        return poetry_specs
+    return [specs[0] & alternative for alternative in poetry_specs]
+
+
+def _parse(texts: list[str]) -> list[packaging.specifiers.SpecifierSet] | None:
     if not texts or not all(text.strip() for text in texts):
         # Nothing declared, or an alternative that allows anything ("*").
         return None
     try:
-        specs = [packaging.specifiers.SpecifierSet(text) for text in texts]
+        return [packaging.specifiers.SpecifierSet(text) for text in texts]
     except packaging.specifiers.InvalidSpecifier:
-        logger.debug('ignoring unparsable Python constraint in %s: %s', repo, texts)
+        logger.debug('ignoring unparsable Python constraint: %s', texts)
         return None
-    return specs
+
+
+def lowest_allowed(specs: Sequence[packaging.specifiers.SpecifierSet] | None) -> Version | None:
+    """Return the oldest ``3.Y`` the constraint allows, or ``None`` if it has no lower bound."""
+    if specs is None or _allows(specs, (3, 0)):
+        return None
+    for minor in range(1, _CANDIDATE_MINORS.stop):
+        if _allows(specs, (3, minor)):
+            return 3, minor
+    return None
 
 
 def _allows(specs: Sequence[packaging.specifiers.SpecifierSet] | None, version: Version) -> bool:
     if specs is None:
         return True
-    # A bound can fall inside a minor series (">=3.10.6", "<3.12.3"), and any
-    # interpreter in the series might satisfy it, so try both ends.
-    releases = [f'{version[0]}.{version[1]}.0', f'{version[0]}.{version[1]}.99']
+    # A bound can fall inside a minor series (">=3.10.6", "<3.12.3", "==3.12.4"),
+    # and any interpreter in the series might satisfy it, so try both ends of
+    # the series and every release the constraint names in it.
+    series = f'{version[0]}.{version[1]}'
+    releases = {f'{series}.0', f'{series}.99'}
+    for spec in specs:
+        releases.update(
+            s.version for s in spec if s.version.startswith(f'{series}.') and '*' not in s.version
+        )
     return any(spec.contains(release) for spec in specs for release in releases)
 
 
