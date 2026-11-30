@@ -60,13 +60,18 @@ _PYTEST_FINAL_RE = re.compile(
     + _PYTEST_OUTCOME
     + rb')*) in [\d.]+s(?: \([\d:.]+\))?(?: =+)?[ \t\r]*$'
 )
-NO_TESTS_RE = re.compile(rb'(?mi)^(?:=+\s*)?no\s+tests\s+ran\s+in\s+[\d.]+\s*s\b')
+_NO_TESTS_RE = re.compile(rb'(?mi)^(?:=+\s*)?no\s+tests\s+ran\s+in\s+[\d.]+\s*s\b')
 """Pytest's final line for a session that collected nothing."""
 
 
 def strip_ansi(data: bytes) -> bytes:
     """Remove ANSI CSI escape sequences from captured runner output."""
     return _ANSI_CSI_RE.sub(b'', data)
+
+
+def mentions_no_tests_ran(output: bytes) -> bool:
+    """Return True if any pytest session in ``output`` collected nothing."""
+    return _NO_TESTS_RE.search(output) is not None
 
 
 def ran_no_tests(output: bytes) -> bool:
@@ -77,7 +82,7 @@ def ran_no_tests(output: bytes) -> bool:
     another session did collect tests is a real failure, so that doesn't count.
     """
     finals = _PYTEST_FINAL_RE.findall(output)
-    return bool(finals) and all(NO_TESTS_RE.match(line) for line in finals)
+    return bool(finals) and all(_NO_TESTS_RE.match(line) for line in finals)
 
 
 class RunStatus(enum.StrEnum):

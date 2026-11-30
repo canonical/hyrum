@@ -355,7 +355,7 @@ def from_run_output(
         path = collection.group(1).decode('utf-8', 'replace')
         return truncate(f'collection error in {path}: {exc}')
 
-    if _runners_base.NO_TESTS_RE.search(combined):
+    if _runners_base.mentions_no_tests_ran(combined):
         return 'pytest: no tests ran'
 
     if _MISSING_COVERAGE_RE.search(combined):
