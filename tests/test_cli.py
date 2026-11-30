@@ -723,6 +723,34 @@ def test_cli_reports_explicit_save_destination(
     assert f'Saved 1 result to {out}' in captured.err
 
 
+@pytest.mark.parametrize(
+    ('args', 'expected'),
+    [([], '3.12'), (['--python', '3.10'], '3.10'), (['--python', 'host'], 'host')],
+)
+def test_cli_save_records_the_python_choice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, args: list[str], expected: str
+):
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    make_charm(cache / 'alpha', requirements=True)
+    _fake_pass_runner(monkeypatch)
+    monkeypatch.setattr(cli.python_select, 'discover', lambda: [(3, 10), (3, 12)])
+    out = tmp_path / 'run.json'
+
+    rc = _run([
+        'check',
+        'unit',
+        '--charms-dir',
+        str(cache),
+        '--no-patch',
+        '--save',
+        str(out),
+        *args,
+    ])
+    assert rc == 0
+    assert results.load(out).meta.python == expected
+
+
 def test_cli_reports_auto_save_dir_destination(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ):

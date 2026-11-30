@@ -752,6 +752,7 @@ class _NoSavePlan:
         base: pathlib.Path,
         target: str,
         patcher: str,
+        python: str = '',
     ) -> pathlib.Path | None:
         """Persist the outcomes and return the file written, if any."""
         return None
@@ -783,9 +784,12 @@ class _PathSavePlan:
         base: pathlib.Path,
         target: str,
         patcher: str,
+        python: str = '',
     ) -> pathlib.Path | None:
         """Persist the outcomes and return the file written, if any."""
-        _results.save(outcomes, self.path, base=base, target=target, patcher=patcher)
+        _results.save(
+            outcomes, self.path, base=base, target=target, patcher=patcher, python=python
+        )
         return self.path
 
 
@@ -824,10 +828,11 @@ class _TimestampedSavePlan(_DirectorySavePlan):
         base: pathlib.Path,
         target: str,
         patcher: str,
+        python: str = '',
     ) -> pathlib.Path | None:
         """Persist the outcomes and return the file written, if any."""
         path = self.directory / _results.timestamped_name(target)
-        _results.save(outcomes, path, base=base, target=target, patcher=patcher)
+        _results.save(outcomes, path, base=base, target=target, patcher=patcher, python=python)
         return path
 
 
@@ -842,10 +847,16 @@ class _RollingSavePlan(_DirectorySavePlan):
         base: pathlib.Path,
         target: str,
         patcher: str,
+        python: str = '',
     ) -> pathlib.Path | None:
         """Persist the outcomes and return the file written, if any."""
         return _results.save_auto(
-            outcomes, self.directory, target=target, base=base, patcher=patcher
+            outcomes,
+            self.directory,
+            target=target,
+            base=base,
+            patcher=patcher,
+            python=python,
         )
 
 
@@ -1563,13 +1574,14 @@ def _run_check(args: argparse.Namespace) -> int:
             tox_executable=args.tox_executable,
             make_executable=args.make_executable,
         )
+    python_selector = _build_python_selector(args.python_choice)
     runner = _build_runner(
         choice=choice,
         tox_executable=args.tox_executable,
         make_executable=args.make_executable,
         timeout=args.timeout,
         prefer=prefer,
-        python=_build_python_selector(args.python_choice),
+        python=python_selector,
     )
 
     if args.log_dir is not None:
@@ -1600,6 +1612,11 @@ def _run_check(args: argparse.Namespace) -> int:
             base=charms_dir,
             target=args.target,
             patcher=patcher_desc,
+            python=(
+                _PYTHON_HOST
+                if python_selector is None
+                else python_select.format_version(python_selector.preferred)
+            ),
         )
     except OSError as exc:
         # Still render the report — the run itself succeeded, and the

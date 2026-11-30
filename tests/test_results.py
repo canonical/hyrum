@@ -117,10 +117,13 @@ def test_save_records_run_meta(tmp_path: pathlib.Path):
         base=pathlib.Path('/cache'),
         target='unit',
         patcher='ops @ https://github.com/canonical/operator@main',
+        python='3.12',
     )
     meta = results.load(path).meta
     assert meta.target == 'unit'
     assert meta.patcher == 'ops @ https://github.com/canonical/operator@main'
+    assert meta.python == '3.12'
+    assert meta.summary().endswith(', python 3.12')
     assert meta.charms_dir == '/cache'
     assert meta.hyrum_version
     assert meta.created_at.endswith('Z')
