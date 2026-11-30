@@ -36,6 +36,12 @@ def test_parse_version_rejects_anything_but_3_y(text: str):
         python_select.parse_version(text)
 
 
+@pytest.mark.parametrize('text', ['3.7', '3.20', '3.0'])
+def test_parse_version_rejects_versions_hyrum_does_not_look_for(text: str):
+    with pytest.raises(ValueError, match=r'from 3\.8 to 3\.19'):
+        python_select.parse_version(text)
+
+
 # ---- Poetry constraints ------------------------------------------------------
 
 

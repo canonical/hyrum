@@ -41,7 +41,14 @@ def parse_version(text: str) -> Version:
     match = _VERSION_RE.match(text.strip())
     if match is None:
         raise ValueError(f'expected a Python version like 3.12, got {text!r}')
-    return 3, int(match.group(1))
+    minor = int(match.group(1))
+    if minor not in _CANDIDATE_MINORS:
+        # discover() never looks for it, so it could never be found installed.
+        raise ValueError(
+            f'expected a Python version from 3.{_CANDIDATE_MINORS.start} '
+            f'to 3.{_CANDIDATE_MINORS.stop - 1}, got {text!r}'
+        )
+    return 3, minor
 
 
 def format_version(version: Version) -> str:
