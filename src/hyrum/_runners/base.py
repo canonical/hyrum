@@ -47,10 +47,20 @@ _TOX_NO_VENV_REDIRECT = 'tox.venv_redirect=false'
 _ANSI_CSI_RE = re.compile(rb'\x1b\[[0-?]*[ -/]*[@-~]')
 
 # The line pytest ends every session with, such as
-# ``=== 3 passed in 0.12s ===`` or ``=== no tests ran in 0.02s ===``. Other
-# banners (``short test summary info``, ``warnings summary``) have no duration.
-_PYTEST_FINAL_RE = re.compile(rb'(?m)^=+ [^\n]*\bin [\d.]+s\b[^\n]*=+\s*$')
-NO_TESTS_RE = re.compile(rb'(?mi)^=+\s*no\s+tests\s+ran\s+in\s+[\d.]+\s*s\s*=+')
+# ``=== 1 failed, 3 passed in 0.12s ===`` or ``=== no tests ran in 0.02s ===``.
+# With ``-q`` there are no ``=`` banners (``3 passed in 0.12s``), so the line
+# is matched on pytest's outcome words rather than on the banners.
+_PYTEST_OUTCOME = (
+    rb'\d+ (?:passed|failed|skipped|deselected|xfailed|xpassed|errors?|warnings?|rerun)'
+)
+_PYTEST_FINAL_RE = re.compile(
+    rb'(?mi)^(?:=+ )?(?:no tests ran|'
+    + _PYTEST_OUTCOME
+    + rb'(?:, '
+    + _PYTEST_OUTCOME
+    + rb')*) in [\d.]+s(?: \([\d:.]+\))?(?: =+)?[ \t\r]*$'
+)
+NO_TESTS_RE = re.compile(rb'(?mi)^(?:=+\s*)?no\s+tests\s+ran\s+in\s+[\d.]+\s*s\b')
 """Pytest's final line for a session that collected nothing."""
 
 

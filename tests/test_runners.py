@@ -9,6 +9,7 @@ import typing
 import pytest
 
 from hyrum import _runners as runners
+from hyrum._runners import base as runners_base
 
 # ---- fake asyncio subprocess plumbing ----------------------------------------
 
@@ -206,6 +207,42 @@ async def test_tox_runner_fails_when_another_session_collected_tests(
     )
     result = await runners.ToxRunner().run(tmp_path, 'unit')
     assert result.status is runners.RunStatus.FAILED
+
+
+async def test_tox_runner_fails_when_a_quiet_session_collected_tests(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    # A `pytest -q` session ends without `=` banners.
+    spawner(FakeProc(returncode=5, stdout=b'...\n3 passed in 0.10s\n' + _NO_TESTS))
+    result = await runners.ToxRunner().run(tmp_path, 'unit')
+    assert result.status is runners.RunStatus.FAILED
+
+
+async def test_tox_runner_quiet_session_that_collected_nothing_is_no_target(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    spawner(FakeProc(returncode=5, stdout=b'\nno tests ran in 0.00s\nunit: FAIL code 5\n'))
+    result = await runners.ToxRunner().run(tmp_path, 'unit')
+    assert result.status is runners.RunStatus.NO_TARGET
+
+
+@pytest.mark.parametrize(
+    ('output', 'expected'),
+    [
+        (b'=== no tests ran in 0.02s ===\n', True),
+        (b'no tests ran in 0.00s\n', True),
+        (b'=== no tests ran in 0.02s ===\nno tests ran in 0.00s\n', True),
+        (b'1 failed, 1 passed, 1 skipped in 0.01s\n=== no tests ran in 0.02s ===\n', False),
+        (b'=== 2 passed, 1 warning in 75.23s (0:01:15) ===\nno tests ran in 0.00s\n', False),
+        # Everything deselected is not the same as nothing collected.
+        (b'3 deselected in 0.00s\n', False),
+        # A line that only mentions a duration isn't pytest's final line.
+        (b'Resolved 12 packages in 0.5s\nno tests ran in 0.00s\n', True),
+        (b'Resolved 12 packages in 0.5s\n', False),
+    ],
+)
+def test_ran_no_tests(output: bytes, expected: bool):
+    assert runners_base.ran_no_tests(output) is expected
 
 
 async def test_tox_runner_passes_when_no_tests_ran_but_exit_is_zero(
