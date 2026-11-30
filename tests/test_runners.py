@@ -373,6 +373,8 @@ async def test_make_runner_probe_and_run_both_get_the_selected_python(
     for kwargs in fake.kwargs:
         assert _env(kwargs)['UV_PYTHON'] == '3.11'
         assert 'testenv.base_python=python3.11' in _tox_overrides(kwargs)
+        # A basepython in [testenv:unit] beats the testenv override.
+        assert 'testenv:unit.base_python=python3.11' in _tox_overrides(kwargs)
     assert result.python == '3.11'
 
 

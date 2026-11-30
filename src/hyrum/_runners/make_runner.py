@@ -84,7 +84,9 @@ class MakeRunner:
                 # Same pipe for both streams so the captured transcript keeps
                 # the order make and its recipes actually wrote in.
                 stderr=asyncio.subprocess.STDOUT,
-                env=base.subprocess_env(python),
+                # A make target usually runs the tox env of the same name. If it
+                # doesn't, tox ignores the override for the missing section.
+                env=base.subprocess_env(python, tox_env=target),
                 # Its own process group, so a timeout or Ctrl-C can kill what it
                 # spawns as well -- see hyrum._process.
                 start_new_session=True,
@@ -136,7 +138,7 @@ class MakeRunner:
                 stderr=asyncio.subprocess.PIPE,
                 # make still runs ``+`` recipe lines under -n and -q, so a
                 # ``+tox`` recipe would run here too.
-                env=base.subprocess_env(python),
+                env=base.subprocess_env(python, tox_env=target),
                 # Its own process group, so a timeout or Ctrl-C can kill what it
                 # spawns as well -- see hyrum._process.
                 start_new_session=True,
