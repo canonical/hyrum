@@ -306,6 +306,11 @@ def _resolver_or_build(buf: bytes) -> str | None:
     return None
 
 
+def is_resolver_refusal(output: bytes) -> bool:
+    """Return True if a lock's output says the dependencies don't resolve."""
+    return any(pat.search(output) for pat, _label in _RESOLVER_PATTERNS)
+
+
 def from_lock_failure(message: str) -> str:
     """Return a one-line summary for a lock that refused the patched dependencies.
 

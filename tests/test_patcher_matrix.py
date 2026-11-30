@@ -354,6 +354,7 @@ class _Recorder:
 class _Completed:
     returncode: int
     stderr: bytes = b''
+    stdout: bytes = b''
 
 
 @pytest.mark.parametrize(
@@ -408,8 +409,9 @@ def test_a_lock_that_refuses_the_patch_is_unresolvable(
     # resolve against the patched source, and its own install would only hit
     # the same conflict.
     lockfile = tmp_path / 'poetry.lock'
-    monkeypatch.setattr(common.subprocess, 'run', _Recorder(_Completed(1, b'no solution found')))
-    with pytest.raises(base.UnresolvableError, match='uv lock failed: no solution found'):
+    stderr = b'error: No solution found when resolving dependencies'
+    monkeypatch.setattr(common.subprocess, 'run', _Recorder(_Completed(1, stderr)))
+    with pytest.raises(base.UnresolvableError, match='uv lock failed: error: No solution found'):
         common.run_lock(
             tmp_path, ['uv', 'lock'], 60, on_failure_remove=lockfile if remove else None
         )
@@ -426,9 +428,34 @@ def test_a_lock_that_refuses_the_patch_is_unresolvable(
 def test_a_failed_lock_names_the_tool_that_locked(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, cmd: list[str], tool: str
 ):
-    monkeypatch.setattr(common.subprocess, 'run', _Recorder(_Completed(1, b'conflict')))
-    with pytest.raises(base.UnresolvableError, match=f'^{tool} lock failed: conflict$'):
+    stderr = b'Because charm depends on ops (3.10.0), version solving failed.'
+    monkeypatch.setattr(common.subprocess, 'run', _Recorder(_Completed(1, stderr)))
+    with pytest.raises(base.UnresolvableError, match=f'^{tool} lock failed: Because charm'):
         common.run_lock(tmp_path, cmd, 60)
+
+
+@pytest.mark.parametrize(
+    'stderr',
+    [
+        b'error: Failed to fetch: `https://pypi.org/simple/ops/`\n'
+        b'  Caused by: Request failed after 3 retries',
+        b'error: No interpreter found for Python 3.8 in managed installations or search path',
+        b'The Poetry configuration is invalid:\n  - Additional properties are not allowed',
+    ],
+)
+@pytest.mark.parametrize('remove', [False, True])
+def test_a_lock_that_fails_for_another_reason_is_a_patcher_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stderr: bytes, remove: bool
+):
+    # A network error or a missing interpreter is the host's problem, not the
+    # charm's, so it mustn't be reported as the charm failing.
+    lockfile = tmp_path / 'poetry.lock'
+    monkeypatch.setattr(common.subprocess, 'run', _Recorder(_Completed(1, stderr)))
+    with pytest.raises(base.PatcherError, match='lock failed') as excinfo:
+        common.run_lock(
+            tmp_path, ['uv', 'lock'], 60, on_failure_remove=lockfile if remove else None
+        )
+    assert not isinstance(excinfo.value, base.UnresolvableError)
 
 
 def test_lock_runs_without_hyrums_own_virtualenv(

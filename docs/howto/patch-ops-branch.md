@@ -50,7 +50,7 @@ Both are sourced from the same git ref as `ops` itself. No extra flags are neede
 
 When patching a charm that uses Poetry or uv (detected by the presence of `poetry.lock` or `uv.lock`), hyrum regenerates the lockfile so the dependency graph is consistent with the new source.
 
-If the charm's dependencies do not resolve under the new `ops` source, the charm is reported as `failed`, with the lock's error as the reason. For example, a dependency might pin `ops<3`. The run does not continue to the tests, because they would fail with the same conflict.
+If the charm's dependencies do not resolve under the new `ops` source, the charm is reported as `failed`, with the lock's error as the reason. For example, a dependency might pin `ops<3`. The run does not continue to the tests, because they would fail with the same conflict. If the lock fails for another reason, such as a network error, the charm is reported as `patcher_error` instead.
 
 ### Tune the lock timeout
 

@@ -16,6 +16,7 @@ from typing import Any
 
 import packaging.requirements
 
+from hyrum import _summary
 from hyrum._patchers import base
 
 logger = logging.getLogger(__name__)
@@ -452,10 +453,13 @@ def run_lock(
 ) -> None:
     """Regenerate a lockfile after patching.
 
-    A lock that runs and exits non-zero means the charm doesn't resolve
-    against the patched source. That is a charm result, so it raises
-    :class:`~hyrum._patchers.base.UnresolvableError`, which reports the charm
-    as failed with the lock's error as the reason.
+    A lock that exits non-zero with a resolver's refusal in its output means
+    the charm doesn't resolve against the patched source. That is a charm
+    result, so it raises :class:`~hyrum._patchers.base.UnresolvableError`,
+    which reports the charm as failed with the lock's error as the reason.
+    Any other non-zero exit, such as a network error or a missing
+    interpreter, is a host problem, so it raises
+    :class:`~hyrum._patchers.base.PatcherError`.
 
     A lock that can't finish, because the tool is missing or the lock timed
     out, is a host problem. With ``on_failure_remove``, it is logged, and on a
@@ -492,4 +496,7 @@ def run_lock(
         return
     if result.returncode != 0:
         stderr = result.stderr.decode(errors='replace').strip()
-        raise base.UnresolvableError(f'{_lock_tool(cmd)} lock failed: {stderr}')
+        message = f'{_lock_tool(cmd)} lock failed: {stderr}'
+        if _summary.is_resolver_refusal(result.stdout + result.stderr):
+            raise base.UnresolvableError(message)
+        raise base.PatcherError(message)

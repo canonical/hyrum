@@ -141,7 +141,7 @@ def test_failed_uv_relock_is_unresolvable(tmp_path: pathlib.Path, monkeypatch: p
     class _Result:
         returncode = 1
         stdout = b''
-        stderr = b'No solution found'
+        stderr = b'error: No solution found when resolving dependencies'
 
     monkeypatch.setattr('hyrum._patchers._common.subprocess.run', lambda *a, **kw: _Result())
     py = tmp_path / 'pyproject.toml'
