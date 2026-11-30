@@ -176,7 +176,7 @@ def _dump_run_log(
             fp.write(b'\n')
 
 
-def _dump_patcher_error_log(
+def _dump_error_log(
     log_dir: pathlib.Path,
     base: pathlib.Path | None,
     repo: pathlib.Path,
@@ -246,12 +246,12 @@ async def _run_one_locked(
     except patchers.UnresolvableError as exc:
         logger.info('%s does not resolve once patched: %s', repo, exc)
         if log_dir is not None:
-            _dump_patcher_error_log(log_dir, log_base, repo, target, str(exc), status='failed')
+            _dump_error_log(log_dir, log_base, repo, target, str(exc), status='failed')
         return Outcome.unresolvable(repo, target, str(exc))
     except patchers.PatcherError as exc:
         logger.warning('patcher error in %s: %s', repo, exc)
         if log_dir is not None:
-            _dump_patcher_error_log(log_dir, log_base, repo, target, str(exc))
+            _dump_error_log(log_dir, log_base, repo, target, str(exc))
         return Outcome.patcher_error(repo, target, str(exc))
     try:
         result = await runner.run(repo, target)
@@ -308,7 +308,7 @@ async def run_pool(
                     summary=_summary.truncate(f'unexpected error: {type(exc).__name__}: {exc}'),
                 )
                 if log_dir is not None:
-                    _dump_patcher_error_log(
+                    _dump_error_log(
                         log_dir, log_base, repo, target, f'{type(exc).__name__}: {exc}'
                     )
             results.append(outcome)
