@@ -42,6 +42,12 @@ class ToxRunner:
     async def run(self, repo: pathlib.Path, target: str) -> base.RunResult:
         """Invoke ``tox -e <target>`` in ``repo`` and capture the result."""
         python = self._python(repo) if self._python is not None else None
+        return await self.run_with_python(repo, target, python)
+
+    async def run_with_python(
+        self, repo: pathlib.Path, target: str, python: str | None
+    ) -> base.RunResult:
+        """Like `run`, with the interpreter already chosen (``None`` for no override)."""
         argv = [*self._executable, '-e', target]
         logger.info('tox %s in %s%s', target, repo, base.describe_python(python))
         started = time.monotonic()

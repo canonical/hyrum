@@ -102,6 +102,16 @@ class Runner(Protocol):
         ...
 
 
+class PythonRunner(Runner, Protocol):
+    """A runner that can be handed the interpreter instead of choosing it."""
+
+    async def run_with_python(
+        self, repo: pathlib.Path, target: str, python: str | None
+    ) -> RunResult:
+        """Run ``target`` in ``repo`` under ``python`` (``X.Y``, or ``None`` for no override)."""
+        ...
+
+
 def launch_failure(
     repo: pathlib.Path,
     *,

@@ -388,9 +388,18 @@ async def test_auto_runner_passes_the_selector_to_both_backends(
         FakeProc(returncode=0),  # make probe
         FakeProc(returncode=0),  # make run
     )
-    result = await runners.auto(python=lambda _repo: '3.12').run(tmp_path, 'unit')
+    seen: list[pathlib.Path] = []
+
+    def select(repo: pathlib.Path) -> str:
+        seen.append(repo)
+        return '3.12'
+
+    result = await runners.auto(python=select).run(tmp_path, 'unit')
     assert result.runner == 'make'
     assert [_env(kwargs)['UV_PYTHON'] for kwargs in fake.kwargs] == ['3.12'] * 3
+    assert result.python == '3.12'
+    # Chosen once for the charm, not again when falling back to make.
+    assert seen == [tmp_path]
 
 
 async def test_make_runner_no_target_via_probe(tmp_path: pathlib.Path, spawner: SpawnerFactory):

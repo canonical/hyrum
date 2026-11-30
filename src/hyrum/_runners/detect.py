@@ -40,8 +40,16 @@ class AutoRunner:
 
     name = 'auto'
 
-    def __init__(self, runners: Sequence[base.Runner]):
+    def __init__(
+        self,
+        runners: Sequence[base.PythonRunner],
+        *,
+        python: base.PythonSelector | None = None,
+    ):
         self._runners = list(runners)
+        # Chosen here rather than by each runner, so that a fallback from tox
+        # to make doesn't read pyproject.toml, or warn, a second time.
+        self._python = python
 
     @classmethod
     def detect(cls, repo: pathlib.Path) -> bool:
@@ -60,10 +68,11 @@ class AutoRunner:
                 returncode=None,
                 duration_s=0.0,
             )
+        python = self._python(repo) if self._python is not None else None
         last_result: base.RunResult | None = None
         launch_failed: base.RunResult | None = None
         for runner in applicable:
-            last_result = await runner.run(repo, target)
+            last_result = await runner.run_with_python(repo, target, python)
             if last_result.status is base.RunStatus.RUNNER_ERROR:
                 launch_failed = launch_failed or last_result
             elif last_result.status is not base.RunStatus.NO_TARGET:
@@ -85,9 +94,9 @@ def auto(
     python: base.PythonSelector | None = None,
 ) -> AutoRunner:
     """Build an AutoRunner that tries runners in ``prefer`` order."""
-    available: dict[str, base.Runner] = {
-        'tox': tox.ToxRunner(executable=tox_executable, timeout=timeout, python=python),
-        'make': make_runner.MakeRunner(executable=make_executable, timeout=timeout, python=python),
+    available: dict[str, base.PythonRunner] = {
+        'tox': tox.ToxRunner(executable=tox_executable, timeout=timeout),
+        'make': make_runner.MakeRunner(executable=make_executable, timeout=timeout),
     }
     ordered = [available[name] for name in prefer if name in available]
-    return AutoRunner(ordered)
+    return AutoRunner(ordered, python=python)

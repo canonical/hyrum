@@ -63,6 +63,12 @@ class MakeRunner:
     async def run(self, repo: pathlib.Path, target: str) -> base.RunResult:
         """Probe with ``-nq`` for the target, then invoke make and capture."""
         python = self._python(repo) if self._python is not None else None
+        return await self.run_with_python(repo, target, python)
+
+    async def run_with_python(
+        self, repo: pathlib.Path, target: str, python: str | None
+    ) -> base.RunResult:
+        """Like `run`, with the interpreter already chosen (``None`` for no override)."""
         if await self._target_missing(repo, target, python):
             return base.RunResult(
                 repo=repo,
