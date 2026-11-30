@@ -154,7 +154,7 @@ _RESOLVER_PATTERNS: tuple[tuple[re.Pattern[bytes], str], ...] = (
         # Poetry's solver explains a conflict with the same "Because ...
         # depends on ..." lines as uv's, but ends with this, where uv starts
         # with "No solution found" (matched above).
-        re.compile(rb'version \s solving \s failed', re.VERBOSE),
+        re.compile(rb'version \s+ solving \s+ failed', re.VERBOSE),
         'poetry resolve: dependency conflict',
     ),
     (

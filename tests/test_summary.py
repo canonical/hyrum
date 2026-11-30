@@ -310,6 +310,11 @@ def test_poetry_dependency_conflict_names_poetry():
     assert _s(stdout=stdout) == 'poetry resolve: dependency conflict'
 
 
+def test_poetry_dependency_conflict_wrapped_and_indented_names_poetry():
+    stdout = b'So, because minio-operator depends on ops (3.10.0), version\n    solving failed.\n'
+    assert _s(stdout=stdout) == 'poetry resolve: dependency conflict'
+
+
 def test_uv_dependency_conflict_names_uv():
     stderr = (
         b'  x No solution found when resolving dependencies:\n'
