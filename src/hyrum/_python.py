@@ -182,13 +182,14 @@ def choose(
     """Return the version to run a charm under, or ``None`` to leave it to the runner.
 
     ``preferred`` wins when the charm allows it and it is installed. Otherwise
-    the closest installed version the charm allows is used, the newer of two
-    equally close ones. ``None`` means nothing installed satisfies the charm.
+    the closest installed version the charm allows is used, the older of two
+    equally close ones, since that's nearer to what the charm's own CI has
+    run. ``None`` means nothing installed satisfies the charm.
     """
     allowed = [version for version in available if _allows(specs, version)]
     if not allowed:
         return None
-    return min(allowed, key=lambda v: (abs(v[1] - preferred[1]), -v[1]))
+    return min(allowed, key=lambda v: (abs(v[1] - preferred[1]), v[1]))
 
 
 class Selector:

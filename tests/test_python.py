@@ -198,12 +198,12 @@ def test_choose_closest_older_when_preferred_is_too_new():
     assert python_select.choose(_specs('>=3.8,<3.12'), (3, 12), _INSTALLED) == (3, 11)
 
 
-def test_choose_newer_of_two_equally_close():
-    assert python_select.choose(_specs('!=3.12.*'), (3, 12), [(3, 11), (3, 13)]) == (3, 13)
+def test_choose_older_of_two_equally_close():
+    assert python_select.choose(_specs('!=3.12.*'), (3, 12), [(3, 11), (3, 13)]) == (3, 11)
 
 
 def test_choose_closest_when_preferred_is_not_installed():
-    assert python_select.choose(None, (3, 12), [(3, 10), (3, 14)]) == (3, 14)
+    assert python_select.choose(None, (3, 12), [(3, 10), (3, 14)]) == (3, 10)
 
 
 def test_choose_none_when_nothing_installed_is_allowed():
