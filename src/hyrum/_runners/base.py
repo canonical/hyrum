@@ -149,7 +149,7 @@ def subprocess_env(python: str | None = None, *, tox_env: str | None = None) -> 
     ``testenv``; uv, whether tox, make, or the charm's own commands run it,
     through ``UV_PYTHON``. A ``basepython`` in an env's own section beats an
     override of ``testenv``, so with ``tox_env`` that section is overridden
-    too.
+    too, or each env's section when ``tox_env`` is a comma-separated list.
     """
     env = dict(os.environ)
     overrides = [o.strip() for o in env.get('TOX_OVERRIDE', '').split(';') if o.strip()]
@@ -160,7 +160,12 @@ def subprocess_env(python: str | None = None, *, tox_env: str | None = None) -> 
             f'testenv:.pkg.base_python=python{python}',
         ]
         if tox_env is not None:
-            overrides.append(f'testenv:{tox_env}.base_python=python{python}')
+            # The target can be a list of envs (``lint,unit``).
+            overrides += [
+                f'testenv:{name.strip()}.base_python=python{python}'
+                for name in tox_env.split(',')
+                if name.strip()
+            ]
         env['UV_PYTHON'] = python
     env['TOX_OVERRIDE'] = ';'.join(overrides)
     return env

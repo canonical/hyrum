@@ -309,6 +309,17 @@ async def test_tox_runner_points_tox_and_uv_at_the_selected_python(
     assert result.python == '3.12'
 
 
+async def test_tox_runner_overrides_each_env_in_a_list(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    fake = spawner(FakeProc(returncode=0))
+    await runners.ToxRunner(python=lambda _repo: '3.12').run(tmp_path, 'lint, unit')
+    overrides = _tox_overrides(fake.kwargs[0])
+    assert 'testenv:lint.base_python=python3.12' in overrides
+    assert 'testenv:unit.base_python=python3.12' in overrides
+
+
 async def test_tox_runner_without_a_selected_python_sets_no_override(
     tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
 ):
