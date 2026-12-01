@@ -120,6 +120,12 @@ select = [
     "FA",    # flake8-future-annotations
     "TC",    # flake8-type-checking
     "ANN",   # flake8-annotations
+    "blind-except",  # BLE001
+    "blanket-type-ignore",  # PGH003
+    "blanket-noqa",  # PGH004
+    "pytest-assert-in-except",  # PT017
+    "print",  # T201
+    "useless-try-except",  # TRY203
 ]
 ignore = [
     "typing-only-first-party-import",
@@ -147,7 +153,12 @@ allow-star-arg-any = true
     "hardcoded-password-func-arg",
     "missing-return-type-public-function",
     "missing-return-type-private-function",
+    "print",
 ]
+# The CLI and the maintenance scripts print as their output.
+"src/hyrum/_cli.py" = ["print"]
+"tools/*" = ["print"]
+".github/*" = ["print"]
 "docs/conf.py" = ["builtin-variable-shadowing", "D"]  # copyright is a standard Sphinx variable name
 
 [tool.pytest.ini_options]
