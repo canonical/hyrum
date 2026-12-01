@@ -145,7 +145,7 @@ allow-star-arg-any = true
     "assert",
     "hardcoded-password-string",
     "hardcoded-password-func-arg",
-    "missing-return-type-undocumented-public-function",
+    "missing-return-type-public-function",
     "missing-return-type-private-function",
 ]
 "docs/conf.py" = ["builtin-variable-shadowing", "D"]  # copyright is a standard Sphinx variable name
