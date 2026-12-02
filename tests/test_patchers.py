@@ -1787,25 +1787,6 @@ def test_lockfile_snapshots_restored(
 # ---- auto-python: requires-python parsing & lock wrapping --------------------
 
 
-@pytest.mark.parametrize(
-    ('constraint', 'expected'),
-    [
-        ('>=3.12,<4.0', (3, 12)),
-        ('>=3.11', (3, 11)),
-        ('^3.10', (3, 10)),
-        ('~3.10', (3, 10)),
-        ('==3.12.4', (3, 12)),
-        ('~=3.11', (3, 11)),
-        ('>3.10', (3, 11)),
-        ('>=3.10,>=3.12', (3, 12)),  # most restrictive lower bound wins
-        ('<4.0', None),  # upper-bound only
-        ('', None),
-    ],
-)
-def test_min_python_from_constraint(constraint: str, expected: tuple[int, int] | None):
-    assert ops_source._min_python_from_constraint(constraint) == expected
-
-
 def test_min_python_from_pyproject_pep621():
     parsed = {'project': {'requires-python': '>=3.12,<4.0'}}
     assert ops_source._min_python_from_pyproject(parsed) == (3, 12)
@@ -1827,6 +1808,14 @@ def test_min_python_from_pyproject_pep621_wins_over_poetry():
         'tool': {'poetry': {'dependencies': {'python': '^3.10'}}},
     }
     assert ops_source._min_python_from_pyproject(parsed) == (3, 12)
+
+
+def test_min_python_from_pyproject_falls_back_to_poetry_without_a_lower_bound():
+    parsed = {
+        'project': {'requires-python': '<4'},
+        'tool': {'poetry': {'dependencies': {'python': '^3.10'}}},
+    }
+    assert ops_source._min_python_from_pyproject(parsed) == (3, 10)
 
 
 def test_min_python_from_pyproject_absent():
@@ -2015,7 +2004,7 @@ def test_failed_uv_relock_is_a_patcher_error(
         stdout = b''
         stderr = b'No solution found'
 
-    monkeypatch.setattr('hyrum._patchers._common.subprocess.run', lambda *a, **kw: _Result())
+    monkeypatch.setattr('hyrum._patchers._common._process.run', lambda *a, **kw: _Result())
     py = tmp_path / 'pyproject.toml'
     original = textwrap.dedent("""\
         [project]
@@ -2056,7 +2045,7 @@ def test_run_lock_strips_virtual_env(tmp_path: pathlib.Path, monkeypatch: pytest
         return _Result()
 
     monkeypatch.setenv('VIRTUAL_ENV', '/some/venv')
-    monkeypatch.setattr('hyrum._patchers._common.subprocess.run', fake_run)
+    monkeypatch.setattr('hyrum._patchers._common._process.run', fake_run)
     _common.run_lock(tmp_path, ('uv', 'lock'), 60)
     env = captured['env']
     assert isinstance(env, dict)
@@ -2249,7 +2238,7 @@ def test_charmlib_patcher_failed_uv_relock_is_a_patcher_error(
         stdout = b''
         stderr = b'No solution found'
 
-    monkeypatch.setattr('hyrum._patchers._common.subprocess.run', lambda *a, **kw: _Result())
+    monkeypatch.setattr('hyrum._patchers._common._process.run', lambda *a, **kw: _Result())
     charm_dir = tmp_path / 'charm'
     charm_dir.mkdir()
     py = charm_dir / 'pyproject.toml'

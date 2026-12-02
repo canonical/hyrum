@@ -11,7 +11,11 @@
 chown -R hyrum-check:workshop /home/hyrum-check/.cache/hyrum
 chmod 2775 /home/hyrum-check/.cache/hyrum
 
-if sudo -u hyrum-check test -w /home/hyrum-check/.cache/hyrum; then
+# setup-base switches to GNU coreutils so that `uname -p` reports the
+# architecture, as it does in charms' own CI. If that switch didn't happen,
+# charms that look up their snap by architecture fail for the host's reason.
+if sudo -u hyrum-check test -w /home/hyrum-check/.cache/hyrum \
+    && [ "$(uname -p)" != unknown ]; then
     workshopctl set-health okay
 else
     workshopctl set-health error

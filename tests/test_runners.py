@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import itertools
 import os
 import pathlib
+import signal
 import typing
 
 import pytest
@@ -29,20 +31,25 @@ class FakeProc:
     stderr: bytes = b''
     merged: bytes | None = None
     raise_timeout: bool = False
+    # Never a real pid: the fake killpg below swallows every signal anyway.
+    pid: int = dataclasses.field(default_factory=itertools.count(1_000_000).__next__)
     killed: bool = dataclasses.field(default=False, init=False)
+    signals: list[int] = dataclasses.field(default_factory=list[int], init=False)
     merge_streams: bool = dataclasses.field(default=False, init=False)
 
     async def communicate(self):
         if self.raise_timeout and not self.killed:
-            # Block until the test kills us; then the drain returns immediately.
+            # Block until the test kills our group; then the drain returns.
             await asyncio.sleep(3600)
         if self.merge_streams:
             merged = self.stdout + self.stderr if self.merged is None else self.merged
             return merged, None
         return self.stdout, self.stderr
 
-    def kill(self) -> None:
-        self.killed = True
+    async def wait(self) -> int:
+        if self.raise_timeout and not self.killed:
+            await asyncio.sleep(3600)
+        return self.returncode
 
 
 class FakeSpawner:
@@ -59,6 +66,7 @@ class FakeSpawner:
         self._procs = list(procs)
         self.calls: list[tuple[tuple[str, ...], str]] = []
         self.kwargs: list[dict[str, object]] = []
+        self.spawned: dict[int, FakeProc] = {}
 
     async def __call__(self, *args: str, **kwargs: object) -> FakeProc:
         self.calls.append((tuple(args), str(kwargs.get('cwd'))))
@@ -69,7 +77,18 @@ class FakeSpawner:
         if isinstance(proc, OSError):
             raise proc
         proc.merge_streams = kwargs.get('stderr') is asyncio.subprocess.STDOUT
+        self.spawned[proc.pid] = proc
         return proc
+
+    def killpg(self, pgid: int, sig: int) -> None:
+        """Stand in for os.killpg: record the signal and mark the leader as exited.
+
+        Any signal ends a fake process, an interrupt included, but nothing is
+        actually sent.
+        """
+        if pgid in self.spawned:
+            self.spawned[pgid].signals.append(sig)
+            self.spawned[pgid].killed = True
 
 
 class SpawnerFactory(typing.Protocol):
@@ -81,6 +100,7 @@ def spawner(monkeypatch: pytest.MonkeyPatch) -> SpawnerFactory:
     procs: list[FakeProc | OSError] = []
     fake = FakeSpawner(procs)
     monkeypatch.setattr(asyncio, 'create_subprocess_exec', fake)
+    monkeypatch.setattr(os, 'killpg', fake.killpg)
 
     def _setup(*new_procs: FakeProc | OSError) -> FakeSpawner:
         fake._procs.extend(new_procs)
@@ -183,6 +203,34 @@ async def test_tox_runner_timeout_kills_process(tmp_path: pathlib.Path, spawner:
     assert result.returncode is None
 
 
+@pytest.mark.parametrize('runner', [runners.ToxRunner, runners.MakeRunner])
+async def test_runner_starts_its_own_process_group(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, runner: type[runners.ToxRunner]
+):
+    # Its own group is what lets a timeout reach the poetry or pytest that tox
+    # or make started, rather than leaving them running under init.
+    fake = spawner(FakeProc(returncode=0), FakeProc(returncode=0))
+    await runner().run(tmp_path, 'unit')
+    assert fake.kwargs
+    assert all(kw.get('start_new_session') is True for kw in fake.kwargs)
+
+
+async def test_tox_runner_cancelled_kills_process_group(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    # Ctrl-C cancels the pool's tasks; the subprocesses are in their own
+    # groups and don't see the SIGINT, so cancelling has to pass it on and
+    # then kill whatever is left.
+    proc = FakeProc(raise_timeout=True)
+    spawner(proc)
+    task = asyncio.create_task(runners.ToxRunner(timeout=3600).run(tmp_path, 'unit'))
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert proc.signals == [signal.SIGINT, signal.SIGKILL]
+
+
 async def test_tox_runner_missing_executable_is_a_runner_error(
     tmp_path: pathlib.Path, spawner: SpawnerFactory
 ):
@@ -205,10 +253,14 @@ async def test_tox_runner_passes_executable_through(
     assert argv[:4] == ('uvx', 'tox', '-e', 'lint')
 
 
-def _tox_overrides(spawner_call_kwargs: dict[str, object]) -> list[str]:
+def _env(spawner_call_kwargs: dict[str, object]) -> dict[str, str]:
     env = spawner_call_kwargs['env']
     assert isinstance(env, dict)
-    return env['TOX_OVERRIDE'].split(';')
+    return typing.cast('dict[str, str]', env)
+
+
+def _tox_overrides(spawner_call_kwargs: dict[str, object]) -> list[str]:
+    return _env(spawner_call_kwargs)['TOX_OVERRIDE'].split(';')
 
 
 async def test_tox_runner_tells_tox_not_to_write_a_venv_redirect(
@@ -231,6 +283,65 @@ async def test_tox_runner_keeps_existing_tox_overrides(
         'testenv:unit.pass_env+=FOO',
         'tox.venv_redirect=false',
     ]
+
+
+async def test_tox_runner_points_tox_and_uv_at_the_selected_python(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    fake = spawner(FakeProc(returncode=0))
+    seen: list[pathlib.Path] = []
+
+    def select(repo: pathlib.Path) -> str:
+        seen.append(repo)
+        return '3.12'
+
+    result = await runners.ToxRunner(python=select).run(tmp_path, 'unit')
+    assert seen == [tmp_path]
+    assert _tox_overrides(fake.kwargs[0]) == [
+        'tox.venv_redirect=false',
+        'testenv.base_python=python3.12',
+        'testenv:.pkg.base_python=python3.12',
+        # A basepython in [testenv:unit] beats the testenv override.
+        'testenv:unit.base_python=python3.12',
+    ]
+    assert _env(fake.kwargs[0])['UV_PYTHON'] == '3.12'
+    assert result.python == '3.12'
+
+
+async def test_tox_runner_overrides_each_env_in_a_list(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    fake = spawner(FakeProc(returncode=0))
+    await runners.ToxRunner(python=lambda _repo: '3.12').run(tmp_path, 'lint, unit')
+    overrides = _tox_overrides(fake.kwargs[0])
+    assert 'testenv:lint.base_python=python3.12' in overrides
+    assert 'testenv:unit.base_python=python3.12' in overrides
+
+
+async def test_tox_runner_without_a_selected_python_sets_no_override(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    monkeypatch.delenv('UV_PYTHON', raising=False)
+    fake = spawner(FakeProc(returncode=0), FakeProc(returncode=0))
+    result = await runners.ToxRunner(python=lambda _repo: None).run(tmp_path, 'unit')
+    assert _tox_overrides(fake.kwargs[0]) == ['tox.venv_redirect=false']
+    assert 'UV_PYTHON' not in _env(fake.kwargs[0])
+    assert result.python is None
+    await runners.ToxRunner().run(tmp_path, 'unit')
+    assert 'UV_PYTHON' not in _env(fake.kwargs[1])
+
+
+async def test_tox_runner_timeout_records_the_selected_python(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    spawner(FakeProc(raise_timeout=True))
+    runner = runners.ToxRunner(timeout=0, python=lambda _repo: '3.10')
+    result = await runner.run(tmp_path, 'unit')
+    assert result.status is runners.RunStatus.TIMEOUT
+    assert result.python == '3.10'
 
 
 # ---- MakeRunner --------------------------------------------------------------
@@ -260,6 +371,46 @@ async def test_make_runner_tells_a_nested_tox_not_to_write_a_venv_redirect(
     fake = spawner(FakeProc(returncode=0), FakeProc(returncode=0))
     await runners.MakeRunner().run(tmp_path, 'unit')
     assert _tox_overrides(fake.kwargs[1]) == ['tox.venv_redirect=false']
+
+
+async def test_make_runner_probe_and_run_both_get_the_selected_python(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    # A recipe calling uv or tox sees the selection however make was reached,
+    # including ``+`` recipe lines that run during the probe.
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    fake = spawner(FakeProc(returncode=0), FakeProc(returncode=0))
+    result = await runners.MakeRunner(python=lambda _repo: '3.11').run(tmp_path, 'unit')
+    for kwargs in fake.kwargs:
+        assert _env(kwargs)['UV_PYTHON'] == '3.11'
+        assert 'testenv.base_python=python3.11' in _tox_overrides(kwargs)
+        # A basepython in [testenv:unit] beats the testenv override.
+        assert 'testenv:unit.base_python=python3.11' in _tox_overrides(kwargs)
+    assert result.python == '3.11'
+
+
+async def test_auto_runner_passes_the_selector_to_both_backends(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    (tmp_path / 'tox.ini').write_text('[tox]\n')
+    (tmp_path / 'Makefile').write_text('unit:\n\ttrue\n')
+    fake = spawner(
+        FakeProc(returncode=254),  # tox: no such env
+        FakeProc(returncode=0),  # make probe
+        FakeProc(returncode=0),  # make run
+    )
+    seen: list[pathlib.Path] = []
+
+    def select(repo: pathlib.Path) -> str:
+        seen.append(repo)
+        return '3.12'
+
+    result = await runners.auto(python=select).run(tmp_path, 'unit')
+    assert result.runner == 'make'
+    assert [_env(kwargs)['UV_PYTHON'] for kwargs in fake.kwargs] == ['3.12'] * 3
+    assert result.python == '3.12'
+    # Chosen once for the charm, not again when falling back to make.
+    assert seen == [tmp_path]
 
 
 async def test_make_runner_no_target_via_probe(tmp_path: pathlib.Path, spawner: SpawnerFactory):
@@ -350,9 +501,11 @@ async def test_make_runner_missing_executable_is_a_runner_error(
 
 
 async def test_make_runner_timeout(tmp_path: pathlib.Path, spawner: SpawnerFactory):
-    spawner(FakeProc(returncode=0), FakeProc(raise_timeout=True))
+    proc = FakeProc(raise_timeout=True)
+    spawner(FakeProc(returncode=0), proc)
     result = await runners.MakeRunner(timeout=0).run(tmp_path, 'unit')
     assert result.status is runners.RunStatus.TIMEOUT
+    assert proc.killed
 
 
 # ---- by_name + auto ----------------------------------------------------------

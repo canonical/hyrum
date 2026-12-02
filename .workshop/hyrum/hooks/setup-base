@@ -5,17 +5,33 @@ snap install --classic astral-uv
 # for the charms that don't use tox. The rest are what the charms in the
 # curated list need in order to build their C and Rust extensions from source:
 # without them a charm fails with a missing gcc, Python.h, or ffi.h rather than
-# with a real result. See "Host prerequisites for fleet runs" in
-# docs/howto/install.md.
+# with a real result. A few charms' unit tests also call tools outside Python:
+# `go test` for a charm whose workload is in Go, and `keytool` from Java for TLS
+# keystores. See "Host prerequisites for fleet runs" in docs/howto/install.md.
 apt-get update -qq
 apt-get install -yqq \
     build-essential \
+    default-jre-headless \
     git \
+    golang-go \
     libffi-dev \
+    libldap-dev \
     libmariadb-dev \
     libpq-dev \
+    libsasl2-dev \
     pkg-config \
     python3-dev
+
+# Charms are tested on Ubuntu 24.04, which has GNU coreutils, and some depend
+# on it: on 26.04's Rust coreutils, `uname -p` prints "unknown", so Python's
+# platform.processor() returns '' and a charm that looks up its snap by
+# architecture fails. Switch back to GNU so they behave as in their own CI.
+# The two coreutils packages conflict, and the Rust one is essential.
+apt-get install -yqq --allow-remove-essential coreutils-from-gnu coreutils-from-uutils-
+
+# A few charms' unit tests run `charmcraft fetch-libs` to fetch charm libraries
+# before the tests run.
+snap install --classic charmcraft
 
 # `hyrum check` runs each charm's test suite, which is arbitrary third-party
 # code. Workshop mounts the project directory into every workshop read-write,

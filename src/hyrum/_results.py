@@ -53,6 +53,9 @@ class RunMeta:
     target: str = ''
     patcher: str = ''
     charms_dir: str = ''
+    # The --python preference, as X.Y, or 'host' when hyrum didn't override
+    # the interpreter. Each charm can still run on a different version.
+    python: str = ''
 
     def summary(self) -> str:
         """Human-readable ``saved X, target Y, patch Z`` string, empty if unknown."""
@@ -63,6 +66,8 @@ class RunMeta:
             bits.append(f'target {self.target}')
         if self.patcher:
             bits.append(f'patch {self.patcher}')
+        if self.python:
+            bits.append(f'python {self.python}')
         return ', '.join(bits)
 
 
@@ -103,6 +108,7 @@ def save(
     base: pathlib.Path | None = None,
     target: str = '',
     patcher: str = '',
+    python: str = '',
 ) -> None:
     """Serialise *outcomes* to a JSON file at *path* with a schema version header.
 
@@ -125,6 +131,7 @@ def save(
         target=target,
         patcher=patcher,
         charms_dir=str(base) if base is not None else '',
+        python=python,
     )
     document = {
         'version': SCHEMA_VERSION,
@@ -149,6 +156,7 @@ def save_auto(
     target: str,
     base: pathlib.Path | None = None,
     patcher: str = '',
+    python: str = '',
 ) -> pathlib.Path:
     """Write a rolling save into *directory* keyed on *target*.
 
@@ -159,7 +167,7 @@ def save_auto(
     current, previous = auto_paths(directory, target)
     if current.exists():
         current.replace(previous)
-    save(outcomes, current, base=base, target=target, patcher=patcher)
+    save(outcomes, current, base=base, target=target, patcher=patcher, python=python)
     return current
 
 
