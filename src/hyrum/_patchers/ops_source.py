@@ -36,6 +36,7 @@ import packaging.requirements
 import packaging.specifiers
 import packaging.utils
 
+from hyrum import _python as python_select
 from hyrum._patchers import _common, base
 from hyrum._patchers._common import (
     detect_pyproject_flavour,
@@ -1293,47 +1294,13 @@ def _pyproject_declares_poetry_pkg(content: str, pkg_name: str) -> bool:
     return bool(sections)
 
 
-_PYTHON_BOUND_RE = re.compile(r'(>=|>|==|~=|~|\^)\s*(\d+)\.(\d+)')
-
-
-def _min_python_from_constraint(constraint: str) -> tuple[int, int] | None:
-    """Return the lowest ``(major, minor)`` Python that satisfies ``constraint``.
-
-    Accepts PEP 440 specifiers (``>=3.12,<4.0``) and Poetry shorthand
-    (``^3.10``, ``~3.10``). Only lower-bound operators are considered;
-    upper bounds (``<``, ``<=``) are ignored because they don't widen the
-    set of acceptable interpreters.
-
-    Returns ``None`` if no lower bound is present.
-    """
-    bounds: list[tuple[int, int]] = []
-    for op, major_s, minor_s in _PYTHON_BOUND_RE.findall(constraint):
-        major, minor = int(major_s), int(minor_s)
-        if op == '>':
-            minor += 1
-        bounds.append((major, minor))
-    if not bounds:
-        return None
-    return max(bounds)
-
-
 def _min_python_from_pyproject(parsed: dict[str, Any]) -> tuple[int, int] | None:
-    """Extract the project's minimum Python from a parsed pyproject.toml."""
-    project: dict[str, Any] = parsed.get('project', {})
-    requires_python = project.get('requires-python')
-    if isinstance(requires_python, str):
-        bound = _min_python_from_constraint(requires_python)
-        if bound is not None:
-            return bound
-    poetry: dict[str, Any] = parsed.get('tool', {}).get('poetry', {})
-    python_dep: Any = poetry.get('dependencies', {}).get('python')
-    if isinstance(python_dep, str):
-        return _min_python_from_constraint(python_dep)
-    if isinstance(python_dep, dict):
-        version = python_dep.get('version')
-        if isinstance(version, str):
-            return _min_python_from_constraint(version)
-    return None
+    """Extract the project's minimum Python from a parsed pyproject.toml.
+
+    This reads the constraint the same way the per-charm interpreter selection
+    does, so ``poetry lock`` and the checks agree on what the charm allows.
+    """
+    return python_select.lowest_allowed(python_select.constraint_from_pyproject(parsed))
 
 
 def _wrap_with_uv_python(
