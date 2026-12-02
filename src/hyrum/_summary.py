@@ -151,8 +151,15 @@ _RESOLVER_PATTERNS: tuple[tuple[re.Pattern[bytes], str], ...] = (
         'uv resolve: failed to resolve dependencies',
     ),
     (
+        # Poetry's solver explains a conflict with the same "Because ...
+        # depends on ..." lines as uv's, but ends with this, where uv starts
+        # with "No solution found" (matched above).
+        re.compile(rb'version \s+ solving \s+ failed', re.VERBOSE),
+        'poetry resolve: dependency conflict',
+    ),
+    (
         re.compile(rb'Because [^\n]* depends \s on [^\n]*', re.VERBOSE),
-        'uv resolve: dependency conflict',
+        'resolve: dependency conflict',
     ),
     (
         re.compile(rb'SolverProblemError [^\n]*', re.VERBOSE),
@@ -297,6 +304,25 @@ def _resolver_or_build(buf: bytes) -> str | None:
         if pat.search(buf):
             return label
     return None
+
+
+def is_resolver_refusal(output: bytes) -> bool:
+    """Return True if a lock's output says the dependencies don't resolve."""
+    return any(pat.search(output) for pat, _label in _RESOLVER_PATTERNS)
+
+
+def from_lock_failure(message: str) -> str:
+    """Return a one-line summary for a lock that refused the patched dependencies.
+
+    ``message`` is the lock's error, as the patcher reported it.
+    """
+    label = _resolver_or_build(message.encode())
+    if label is None:
+        lines = [line.strip() for line in message.splitlines() if line.strip()]
+        # Tools print progress ("Using CPython 3.12.14") before the error.
+        errors = [line for line in lines if line.lower().startswith('error')]
+        label = (errors or lines or ['lock failed'])[0]
+    return truncate(f'relock: {label}')
 
 
 def from_run_output(
