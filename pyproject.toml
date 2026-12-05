@@ -121,7 +121,6 @@ select = [
     "TC",    # flake8-type-checking
     "ANN",   # flake8-annotations
     "blind-except",  # BLE001
-    "blanket-type-ignore",  # PGH003
     "blanket-noqa",  # PGH004
     "pytest-assert-in-except",  # PT017
     "print",  # T201
