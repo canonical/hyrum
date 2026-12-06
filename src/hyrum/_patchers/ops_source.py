@@ -432,10 +432,14 @@ class OpsSourcePatcher:
 
             yield
         finally:
-            for path, original in snapshots.items():
-                restore(path, original)
-            for path in shared:
-                _SHARED_PATCHES.release(path)
+            try:
+                for path, original in snapshots.items():
+                    restore(path, original)
+            finally:
+                # Another charm may still hold these, so a failed restore of
+                # this charm's own files mustn't leave them patched for good.
+                for path in shared:
+                    _SHARED_PATCHES.release(path)
 
 
 _PATCHABLE_FLAVOURS = frozenset({'uv', 'poetry', 'pep621'})
@@ -519,15 +523,18 @@ def _repository_root(charm: pathlib.Path) -> pathlib.Path:
     return charm
 
 
-def _path_sources(spec: Any) -> Iterator[str]:
-    """The ``path`` values of a Poetry dependency or uv source specification.
+def _path_sources(spec: Any, project_dir: pathlib.Path) -> list[pathlib.Path]:
+    """The ``path`` entries of a Poetry dependency or uv source specification.
 
     Both tools allow a list of specifications, one per marker or platform.
+    Each path is relative to ``project_dir``.
     """
     specs: list[Any] = spec if isinstance(spec, list) else [spec]
-    for item in specs:
-        if isinstance(item, dict) and isinstance(item.get('path'), str):
-            yield str(item['path'])
+    return [
+        project_dir / item['path']
+        for item in specs
+        if isinstance(item, dict) and isinstance(item.get('path'), str)
+    ]
 
 
 def _local_path_dependencies(
@@ -542,24 +549,26 @@ def _local_path_dependencies(
     """
     tool: Any = parsed.get('tool', {})
     poetry: Any = tool.get('poetry', {}) if isinstance(tool, dict) else {}
-    tables: list[Any] = []
+    # Each table maps a package name to its specification, which may be a
+    # local ``path``. A table the pyproject doesn't have is ``None``.
+    dependency_tables: list[Any] = []
     if isinstance(poetry, dict):
-        tables.extend(poetry.get(key) for key in ('dependencies', 'dev-dependencies'))
+        dependency_tables.extend(poetry.get(key) for key in ('dependencies', 'dev-dependencies'))
         groups: Any = poetry.get('group', {})
         if isinstance(groups, dict):
-            tables.extend(
+            dependency_tables.extend(
                 group.get('dependencies') for group in groups.values() if isinstance(group, dict)
             )
     uv: Any = tool.get('uv', {}) if isinstance(tool, dict) else {}
     if isinstance(uv, dict):
-        tables.append(uv.get('sources'))
+        dependency_tables.append(uv.get('sources'))
 
     candidates: list[pathlib.Path] = []
-    for table in tables:
+    for table in dependency_tables:
         if not isinstance(table, dict):
             continue
         for spec in table.values():
-            candidates.extend(project_dir / raw for raw in _path_sources(spec))
+            candidates.extend(_path_sources(spec, project_dir))
     if isinstance(uv, dict):
         candidates.extend(_uv_workspace_members(uv.get('workspace'), project_dir))
 
