@@ -1860,6 +1860,46 @@ def test_uv_workspace_members_are_patched(
     assert _read(common) == common_original
 
 
+def test_uv_workspace_exclude_does_not_cover_children(tmp_path: pathlib.Path):
+    # As in uv, an exclude names directories, not subtrees: excluding
+    # ``libs/nested`` leaves the members below it in the workspace.
+    for member in ('libs/nested', 'libs/nested/deeper', 'libs/other'):
+        (tmp_path / member).mkdir(parents=True, exist_ok=True)
+        (tmp_path / member / 'pyproject.toml').write_text('[project]\nname = "x"\n')
+    parsed = {'tool': {'uv': {'workspace': {'members': ['libs/**'], 'exclude': ['libs/nested']}}}}
+    found = ops_source._local_path_dependencies(parsed, tmp_path)
+    assert sorted(found) == [
+        (tmp_path / 'libs' / 'nested' / 'deeper').resolve(),
+        (tmp_path / 'libs' / 'other').resolve(),
+    ]
+
+
+def test_path_dependency_is_restored_when_the_charm_restore_fails(
+    tmp_path: pathlib.Path, ops_main: patchers.OpsSource, monkeypatch: pytest.MonkeyPatch
+):
+    charm, common = _monorepo(
+        tmp_path,
+        charm_deps='ops = "^3.0"\ncommon = { path = "../common" }\n',
+        common_deps='ops = "^3.0"\n',
+    )
+    original = _read(common / 'pyproject.toml')
+    monkeypatch.setattr('hyrum._patchers.ops_source.run_lock', lambda *a, **kw: None)
+    real_restore = ops_source.restore
+
+    def failing_restore(path: pathlib.Path, text: str | None) -> None:
+        if path.name == 'poetry.lock':
+            raise OSError('disk went away')
+        real_restore(path, text)
+
+    monkeypatch.setattr('hyrum._patchers.ops_source.restore', failing_restore)
+    with (
+        pytest.raises(OSError, match='disk went away'),
+        patchers.OpsSourcePatcher(ops_main).apply(charm),
+    ):
+        assert _read(common / 'pyproject.toml') != original
+    assert _read(common / 'pyproject.toml') == original
+
+
 def test_ops_only_through_a_path_dependency_is_patchable(
     tmp_path: pathlib.Path, ops_main: patchers.OpsSource, monkeypatch: pytest.MonkeyPatch
 ):
