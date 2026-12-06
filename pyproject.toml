@@ -154,7 +154,7 @@ allow-star-arg-any = true
     "missing-return-type-private-function",
     "print",
 ]
-# The CLI and the maintenance scripts print as their output.
+# The CLI and the scripts in `tools/` and `.github/` print as their output.
 "src/hyrum/_cli.py" = ["print"]
 "tools/*" = ["print"]
 ".github/*" = ["print"]
