@@ -152,7 +152,6 @@ allow-star-arg-any = true
     "hardcoded-password-func-arg",
     "missing-return-type-public-function",
     "missing-return-type-private-function",
-    "print",
 ]
 # The CLI and the scripts in `tools/` and `.github/` print as their output.
 "src/hyrum/_cli.py" = ["print"]
