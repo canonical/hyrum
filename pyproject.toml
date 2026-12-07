@@ -145,7 +145,7 @@ allow-star-arg-any = true
     "assert",
     "hardcoded-password-string",
     "hardcoded-password-func-arg",
-    "missing-return-type-undocumented-public-function",
+    "missing-return-type-public-function",
     "missing-return-type-private-function",
 ]
 "docs/conf.py" = ["builtin-variable-shadowing", "D"]  # copyright is a standard Sphinx variable name
@@ -154,6 +154,7 @@ allow-star-arg-any = true
 testpaths = ["tests"]
 addopts = "-ra"
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 # Promote warnings to errors so deprecations and resource-cleanup bugs surface
 # in CI rather than leaking into the charm baselines hyrum produces.
 filterwarnings = ["error"]
