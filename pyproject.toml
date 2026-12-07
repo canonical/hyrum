@@ -101,13 +101,11 @@ extend-exclude = ["docs/_dev"]
 quote-style = "single"
 
 [tool.ruff.lint]
-# Ruff can select a whole linter only by its code prefix, so whole linters use
-# codes and individual rules use names (selecting by name requires --preview).
 select = [
     "F",     # Pyflakes
     "E",     # Pycodestyle errors
     "W",     # Pycodestyle warnings
-    "unsorted-imports",  # the isort rule
+    "unsorted-imports",  # I001
     "N",     # pep8-naming
     "A",     # flake8-builtins
     "CPY",   # flake8-copyright
@@ -122,22 +120,22 @@ select = [
     "FA",    # flake8-future-annotations
     "TC",    # flake8-type-checking
     "ANN",   # flake8-annotations
-    "blind-except",
-    "blanket-noqa",
-    "pytest-assert-in-except",
-    "print",
-    "useless-try-except",
+    "blind-except",  # BLE001
+    "blanket-noqa",  # PGH004
+    "pytest-assert-in-except",  # PT017
+    "print",  # T201
+    "useless-try-except",  # TRY203
 ]
 ignore = [
-    "typing-only-first-party-import",
-    "typing-only-third-party-import",
-    "typing-only-standard-library-import",
-    "assert",
-    "undocumented-magic-method",
-    "undocumented-public-init",
-    "missing-copyright-notice",
-    "missing-return-type-special-method",
-    "any-type",
+    "typing-only-first-party-import",  # TC001
+    "typing-only-third-party-import",  # TC002
+    "typing-only-standard-library-import",  # TC003
+    "assert",  # S101
+    "undocumented-magic-method",  # D105
+    "undocumented-public-init",  # D107
+    "missing-copyright-notice",  # CPY001
+    "missing-return-type-special-method",  # ANN204
+    "any-type",  # ANN401
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -149,17 +147,21 @@ allow-star-arg-any = true
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = [
     "D",
-    "assert",
-    "hardcoded-password-string",
-    "hardcoded-password-func-arg",
-    "missing-return-type-public-function",
-    "missing-return-type-private-function",
+    "assert",  # S101
+    "hardcoded-password-string",  # S105
+    "hardcoded-password-func-arg",  # S106
+    "missing-return-type-public-function",  # ANN201
+    "missing-return-type-private-function",  # ANN202
 ]
 # The CLI and the scripts in `tools/` and `.github/` print as their output.
-"src/hyrum/_cli.py" = ["print"]
-"tools/*" = ["print"]
-".github/*" = ["print"]
-"docs/conf.py" = ["builtin-variable-shadowing", "D"]  # copyright is a standard Sphinx variable name
+"src/hyrum/_cli.py" = ["print"]  # T201
+"tools/*" = ["print"]  # T201
+".github/*" = ["print"]  # T201
+# copyright is a standard Sphinx variable name.
+"docs/conf.py" = [
+    "builtin-variable-shadowing",  # A001
+    "D",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
