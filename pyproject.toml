@@ -101,6 +101,8 @@ extend-exclude = ["docs/_dev"]
 quote-style = "single"
 
 [tool.ruff.lint]
+# Ruff can select a whole linter only by its code prefix, so whole linters use
+# codes and individual rules use names (selecting by name requires --preview).
 select = [
     "F",     # Pyflakes
     "E",     # Pycodestyle errors
@@ -120,11 +122,11 @@ select = [
     "FA",    # flake8-future-annotations
     "TC",    # flake8-type-checking
     "ANN",   # flake8-annotations
-    "blind-except",  # BLE001
-    "blanket-noqa",  # PGH004
-    "pytest-assert-in-except",  # PT017
-    "print",  # T201
-    "useless-try-except",  # TRY203
+    "blind-except",
+    "blanket-noqa",
+    "pytest-assert-in-except",
+    "print",
+    "useless-try-except",
 ]
 ignore = [
     "typing-only-first-party-import",
