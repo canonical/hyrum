@@ -28,10 +28,12 @@ import logging
 import pathlib
 import re
 import shlex
+import threading
 import tomllib
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from typing import Any
 
+import packaging.markers
 import packaging.requirements
 import packaging.specifiers
 import packaging.utils
@@ -305,6 +307,70 @@ class OpsSourcePatcher:
             for path, original in snapshots.items():
                 restore(path, original)
 
+    def _rewrite_pyproject(self, text: str, parsed: dict[str, Any], flavour: str) -> str:
+        """Return ``text`` with its ops declarations pointed at ``self.ops``."""
+        ops_extras = _collect_pyproject_ops_extras(parsed)
+        if flavour == 'uv':
+            return _patch_pyproject_uv(text, parsed, self.ops, ops_extras)
+        if flavour == 'poetry':
+            return _patch_pyproject_poetry(text, parsed, self.ops, ops_extras)
+        return _patch_pyproject_pep621(text, self.ops, ops_extras)
+
+    def _patch_path_dependencies(
+        self,
+        repo: pathlib.Path,
+        parsed: dict[str, Any],
+        shared: list[pathlib.Path],
+    ) -> None:
+        """Patch the local projects that ``repo`` depends on by path, recursively.
+
+        A charm that keeps its shared code in an in-repo package (kafka-operator's
+        ``common/``, say) gets ops through that package, and patching only the
+        charm leaves the package asking for ops from PyPI, so the relock can't
+        reconcile the two. Each patched file is appended to ``shared``, and the
+        caller hands it back to :data:`_SHARED_PATCHES` when it is done.
+
+        Only projects inside the charm's repository are followed: hyrum didn't
+        clone anything outside it, so it has no business writing there.
+        """
+        root = _repository_root(repo)
+        seen = {repo.resolve()}
+        pending = _local_path_dependencies(parsed, repo)
+        while pending:
+            project = pending.pop(0)
+            if project in seen:
+                continue
+            seen.add(project)
+            if not project.is_relative_to(root):
+                logger.info('not patching %s: it is outside the repository %s', project, root)
+                continue
+            pyproject = project / 'pyproject.toml'
+            # Another charm in the same repository may have this patched
+            # already; what it declares is the original, not the patched file.
+            text = _SHARED_PATCHES.original(pyproject)
+            try:
+                dep_parsed = tomllib.loads(text)
+            except tomllib.TOMLDecodeError as exc:
+                # The charm can't install a project its tools can't parse
+                # either, so this is the same skip as a malformed charm.
+                raise base.PatcherSkip(
+                    base.PatcherSkipReason.MALFORMED_PYPROJECT,
+                    f'could not parse {pyproject}: {exc}',
+                ) from exc
+            # A project without ops can still depend on one that has it.
+            pending.extend(_local_path_dependencies(dep_parsed, project))
+            if not _pyproject_declares_ops(dep_parsed):
+                continue
+            # Declaring ops means having a Poetry table or a PEP 621 / 735
+            # array, so this is always one of the patchable flavours.
+            flavour = detect_pyproject_flavour(dep_parsed, (project / 'uv.lock').exists())
+            assert flavour in _PATCHABLE_FLAVOURS, flavour
+            _SHARED_PATCHES.acquire(
+                pyproject, text, self._rewrite_pyproject(text, dep_parsed, flavour)
+            )
+            shared.append(pyproject)
+            logger.debug('patched path dependency %s', pyproject)
+
     def _apply_pyproject(
         self, repo: pathlib.Path, pyproject: pathlib.Path, ops_in_tox: bool = False
     ) -> Generator[None, None, None]:
@@ -315,6 +381,7 @@ class OpsSourcePatcher:
             poetry_lock: snapshot(poetry_lock),
             uv_lock: snapshot(uv_lock),
         }
+        shared: list[pathlib.Path] = []
 
         try:
             parsed = tomllib.loads(snapshots[pyproject] or '')
@@ -325,16 +392,11 @@ class OpsSourcePatcher:
             ) from exc
 
         try:
-            ops_extras = _collect_pyproject_ops_extras(parsed)
             flavour = detect_pyproject_flavour(parsed, uv_lock.exists())
             original_text = snapshots[pyproject] or ''
 
-            if flavour == 'uv':
-                new_text = _patch_pyproject_uv(original_text, parsed, self.ops, ops_extras)
-            elif flavour == 'poetry':
-                new_text = _patch_pyproject_poetry(original_text, parsed, self.ops, ops_extras)
-            elif flavour == 'pep621':
-                new_text = _patch_pyproject_pep621(original_text, self.ops, ops_extras)
+            if flavour in _PATCHABLE_FLAVOURS:
+                new_text = self._rewrite_pyproject(original_text, parsed, flavour)
             elif ops_in_tox:
                 # A pyproject.toml that only holds tool config: the charm
                 # declares ops in tox.ini, which is already patched.
@@ -345,6 +407,9 @@ class OpsSourcePatcher:
                 )
 
             pyproject.write_text(new_text)
+            # Before the re-lock below, which reads the dependency projects'
+            # declarations as well as the charm's own.
+            self._patch_path_dependencies(repo, parsed, shared)
 
             if flavour == 'poetry':
                 py_version = _min_python_from_pyproject(parsed) if self.ops.auto_python else None
@@ -368,8 +433,190 @@ class OpsSourcePatcher:
 
             yield
         finally:
-            for path, original in snapshots.items():
-                restore(path, original)
+            try:
+                for path, original in snapshots.items():
+                    restore(path, original)
+            finally:
+                # Another charm may still hold these, so a failed restore of
+                # this charm's own files mustn't leave them patched for good.
+                for path in shared:
+                    _SHARED_PATCHES.release(path)
+
+
+_PATCHABLE_FLAVOURS = frozenset({'uv', 'poetry', 'pep621'})
+
+
+@dataclasses.dataclass
+class _SharedPatch:
+    original: str
+    patched: str
+    holders: int
+
+
+class _SharedPatches:
+    """Patches to files that more than one charm can depend on at once.
+
+    The per-charm lock covers the charm's own directory, and monorepo subcharms
+    lock separately so that they can run in parallel. A path dependency they
+    share (``common/``) is outside both, so snapshot-and-restore would let the
+    second charm take the first's patched file as its original, and the last
+    one out would leave it patched in the cache. Instead the first charm to
+    arrive snapshots and writes, later ones join it, and the last to leave
+    restores.
+
+    This is per process: every charm in a run shares one :class:`OpsSource`,
+    so they all write the same content, and a mismatch is an error rather than
+    a silent overwrite.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._patches: dict[pathlib.Path, _SharedPatch] = {}
+
+    def original(self, path: pathlib.Path) -> str:
+        """Return ``path``'s unpatched content, whether or not it is patched now."""
+        with self._lock:
+            patch = self._patches.get(path.resolve())
+            return patch.original if patch is not None else path.read_text()
+
+    def acquire(self, path: pathlib.Path, original: str, patched: str) -> None:
+        """Make sure ``path`` holds ``patched`` until a matching :meth:`release`."""
+        key = path.resolve()
+        with self._lock:
+            patch = self._patches.get(key)
+            if patch is None:
+                path.write_text(patched)
+                self._patches[key] = _SharedPatch(original, patched, holders=1)
+                return
+            if patch.original != original or patch.patched != patched:
+                raise base.PatcherError(
+                    f'{path} is already patched to a different ops source by another charm'
+                )
+            patch.holders += 1
+
+    def release(self, path: pathlib.Path) -> None:
+        """Drop one hold on ``path``, restoring it when the last one goes."""
+        key = path.resolve()
+        with self._lock:
+            patch = self._patches[key]
+            patch.holders -= 1
+            if patch.holders == 0:
+                del self._patches[key]
+                restore(path, patch.original)
+
+
+_SHARED_PATCHES = _SharedPatches()
+
+
+def _repository_root(charm: pathlib.Path) -> pathlib.Path:
+    """The root of the git checkout that holds ``charm``.
+
+    A charm can sit in a subdirectory of a monorepo, and its path dependencies
+    can point at a sibling (``path = "../common"``), so the charm's own
+    directory is too narrow a boundary. Without a ``.git`` (a file, for a
+    worktree or submodule) anywhere above it, the charm directory is the only
+    boundary there is.
+    """
+    charm = charm.resolve()
+    for directory in (charm, *charm.parents):
+        if (directory / '.git').exists():
+            return directory
+    return charm
+
+
+def _path_sources(spec: Any, project_dir: pathlib.Path) -> list[pathlib.Path]:
+    """The ``path`` entries of a Poetry dependency or uv source specification.
+
+    Both tools allow a list of specifications, one per marker or platform.
+    Each path is relative to ``project_dir``.
+    """
+    specs: list[Any] = spec if isinstance(spec, list) else [spec]
+    return [
+        project_dir / item['path']
+        for item in specs
+        if isinstance(item, dict) and isinstance(item.get('path'), str)
+    ]
+
+
+def _local_path_dependencies(
+    parsed: dict[str, Any], project_dir: pathlib.Path
+) -> list[pathlib.Path]:
+    """The local projects that a pyproject depends on by path.
+
+    These are Poetry ``path`` dependencies and ``[tool.uv.sources]`` ``path``
+    entries that name a directory holding a ``pyproject.toml``, and the members
+    of a ``[tool.uv.workspace]`` the pyproject is the root of. A path to a
+    wheel or an sdist is a built artefact rather than something to patch.
+    """
+    tool: Any = parsed.get('tool', {})
+    poetry: Any = tool.get('poetry', {}) if isinstance(tool, dict) else {}
+    # Each table maps a package name to its specification, which may be a
+    # local ``path``. A table the pyproject doesn't have is ``None``.
+    dependency_tables: list[Any] = []
+    if isinstance(poetry, dict):
+        dependency_tables.extend(poetry.get(key) for key in ('dependencies', 'dev-dependencies'))
+        groups: Any = poetry.get('group', {})
+        if isinstance(groups, dict):
+            dependency_tables.extend(
+                group.get('dependencies') for group in groups.values() if isinstance(group, dict)
+            )
+    uv: Any = tool.get('uv', {}) if isinstance(tool, dict) else {}
+    if isinstance(uv, dict):
+        dependency_tables.append(uv.get('sources'))
+
+    candidates: list[pathlib.Path] = []
+    for table in dependency_tables:
+        if not isinstance(table, dict):
+            continue
+        for spec in table.values():
+            candidates.extend(_path_sources(spec, project_dir))
+    if isinstance(uv, dict):
+        candidates.extend(_uv_workspace_members(uv.get('workspace'), project_dir))
+
+    found: list[pathlib.Path] = []
+    for candidate in candidates:
+        path = candidate.resolve()
+        if (path / 'pyproject.toml').is_file() and path not in found:
+            found.append(path)
+    return found
+
+
+def _uv_workspace_members(workspace: Any, root: pathlib.Path) -> list[pathlib.Path]:
+    """The member directories of a ``[tool.uv.workspace]`` table rooted at ``root``.
+
+    A workspace member is depended on with ``{ workspace = true }`` rather than
+    a ``path``, but ``uv lock`` at the root resolves every member's
+    declarations, so each one is as much a path dependency as a ``path`` entry.
+    ``members`` and ``exclude`` are globs relative to the root.
+    """
+    if not isinstance(workspace, dict):
+        return []
+
+    def expand(key: str) -> list[pathlib.Path]:
+        patterns: Any = workspace.get(key, [])
+        if not isinstance(patterns, list):
+            return []
+        return [
+            match.resolve()
+            for pattern in patterns
+            if isinstance(pattern, str)
+            for match in sorted(root.glob(pattern))
+            if match.is_dir()
+        ]
+
+    excluded = set(expand('exclude'))
+    return [member for member in expand('members') if member not in excluded]
+
+
+def _pyproject_declares_ops(parsed: dict[str, Any]) -> bool:
+    """Does the pyproject declare ``ops`` or one of its companions anywhere?
+
+    Raises :class:`~hyrum._patchers.base.PatcherSkip` for a malformed
+    dependency table, as it would for the charm's own pyproject: the relock
+    would fail on it anyway.
+    """
+    names = ('ops', *(pkg for pkg, _ in _COMPANION_PACKAGES.values()))
+    return any(_common.pkg_is_declared(parsed, name) for name in names)
 
 
 def _ops_extras_from_pep508_line(line: str) -> set[str]:
@@ -864,6 +1111,89 @@ _DEPS_ARRAY_OPENER_RE = re.compile(r'\s*dependencies\s*=\s*\[')
 _NAMED_ARRAY_OPENER_RE = re.compile(r'\s*[A-Za-z_][\w-]*\s*=\s*\[')
 
 
+def _marker_text(marker: packaging.markers.Marker) -> str:
+    """Render ``marker`` for a TOML basic string.
+
+    ``packaging`` normalises marker values to double quotes, which would end
+    the TOML string the requirement is written into.
+    """
+    return str(marker).replace('"', "'")
+
+
+def _entry_marker(quoted: str) -> str | None:
+    """The environment marker of a quoted PEP 508 array element, if it has one."""
+    entry = quoted.strip().strip('"')
+    try:
+        marker = packaging.requirements.Requirement(entry).marker
+    except packaging.requirements.InvalidRequirement:
+        # Not ours to judge: keep whatever follows the separator, as uv will.
+        _, sep, rest = entry.partition(';')
+        return (rest.strip() or None) if sep else None
+    return _marker_text(marker) if marker is not None else None
+
+
+def _with_marker(dep: str, marker: str | None) -> str:
+    """Append ``marker`` to a PEP 508 requirement.
+
+    The space before the separator is required after a URL, where a bare
+    ``;`` would be read as part of the URL; it is also valid after a version.
+    """
+    return f'{dep} ; {marker}' if marker else dep
+
+
+def _ops_marker(entries: object) -> tuple[bool, str | None]:
+    """Whether a dependency array declares ops, and the marker the ops entries share.
+
+    An array may declare ops more than once, for example a different pin per
+    Python version. The companions are needed wherever any of those entries
+    applies, so the markers are combined with ``or``; an unconditional entry
+    makes the whole thing unconditional.
+    """
+    if not isinstance(entries, list):
+        return False, None
+    markers: list[str | None] = []
+    for entry in entries:
+        if not isinstance(entry, str):
+            continue
+        try:
+            req = packaging.requirements.Requirement(entry)
+        except packaging.requirements.InvalidRequirement:
+            continue
+        if req.name == 'ops':
+            markers.append(_marker_text(req.marker) if req.marker is not None else None)
+    if not markers:
+        return False, None
+    if None in markers:
+        return True, None
+    unique = list(dict.fromkeys(m for m in markers if m is not None))
+    if len(unique) == 1:
+        return True, unique[0]
+    return True, ' or '.join(f'({m})' for m in unique)
+
+
+def _prepend_to_array(text: str, section: str, array: str, entries: Sequence[str]) -> str:
+    """Insert ``entries`` at the start of the ``array`` array in ``[section]``.
+
+    Matching on the section as well as the array name matters because the
+    same name is often used for an extra and for a dependency group (``unit``,
+    say), and the companions belong only in the one that declares ops.
+    """
+    opener = re.compile(rf'^\s*{re.escape(array)}\s*=\s*\[')
+    current = ''
+    out: list[str] = []
+    done = False
+    for raw in text.splitlines(keepends=True):
+        header = _SECTION_HEADER_RE.match(raw)
+        if header:
+            current = header.group(1).strip()
+        elif not done and current == section and (match := opener.match(raw)):
+            joined = ', '.join(f'"{entry}"' for entry in entries)
+            raw = f'{raw[: match.end()]}\n    {joined},{raw[match.end() :]}'
+            done = True
+        out.append(raw)
+    return ''.join(out)
+
+
 def _rewrite_pep508_ops_strings(text: str, ops: OpsSource) -> str:
     """Rewrite quoted PEP 508 ops entries in-place to point at the git source.
 
@@ -875,14 +1205,21 @@ def _rewrite_pep508_ops_strings(text: str, ops: OpsSource) -> str:
     The companions are left alone too when ``ops`` is from PyPI, since their
     versioning is independent of ``ops``.
     """
-    repl_scenario = f'"{ops.pep508_dep("ops-scenario", subdir="testing")}"'
-    repl_tracing = f'"{ops.pep508_dep("ops-tracing", subdir="tracing")}"'
     companions = ops.overrides_companions()
 
     def repl_ops(match: re.Match[str]) -> str:
         raw_extras = match.group(1) or ''
         extras = [e.strip() for e in raw_extras.strip('[]').split(',') if e.strip()]
-        return f'"{ops.pep508_dep("ops", extras=extras)}"'
+        dep = ops.pep508_dep('ops', extras=extras)
+        return f'"{_with_marker(dep, _entry_marker(match.group(0)))}"'
+
+    def repl_scenario(match: re.Match[str]) -> str:
+        dep = ops.pep508_dep('ops-scenario', subdir='testing')
+        return f'"{_with_marker(dep, _entry_marker(match.group(0)))}"'
+
+    def repl_tracing(match: re.Match[str]) -> str:
+        dep = ops.pep508_dep('ops-tracing', subdir='tracing')
+        return f'"{_with_marker(dep, _entry_marker(match.group(0)))}"'
 
     section = ''
     bracket_depth = 0
@@ -920,8 +1257,8 @@ def _rewrite_pep508_ops_strings(text: str, ops: OpsSource) -> str:
         if line_in_dep_array:
             raw = _OPS_PEP508_RE.sub(repl_ops, raw)
             if companions:
-                raw = _OPS_SCENARIO_PEP508_RE.sub(lambda _m: repl_scenario, raw)
-                raw = _OPS_TRACING_PEP508_RE.sub(lambda _m: repl_tracing, raw)
+                raw = _OPS_SCENARIO_PEP508_RE.sub(repl_scenario, raw)
+                raw = _OPS_TRACING_PEP508_RE.sub(repl_tracing, raw)
 
         # Update bracket depth from the (possibly rewritten) line.
         opens = raw.count('[')
@@ -1009,9 +1346,12 @@ def _patch_pyproject_uv(
     "URL dependencies must be expressed as direct requirements".
 
     The companion direct-deps are injected into every dep-list that
-    declares ``ops`` — both ``[project.dependencies]`` and any PEP 735
-    ``[dependency-groups].<name>`` arrays — so the hoist sits in the
-    same resolution scope as ``ops`` itself.
+    declares ``ops`` — ``[project.dependencies]``, any
+    ``[project.optional-dependencies]`` extra, and any PEP 735
+    ``[dependency-groups].<name>`` array — so the hoist sits in the same
+    resolution scope as ``ops`` itself, under the same environment marker.
+    ``[project.dependencies]`` also gets them when ops isn't declared
+    anywhere, for the transitive case above.
 
     Direct ``"ops..."`` PEP 508 strings under
     ``[project.optional-dependencies]`` / ``[dependency-groups]`` are
@@ -1031,7 +1371,7 @@ def _patch_pyproject_uv(
             1,
         )
 
-    del ops_extras  # uv hoists all companions unconditionally.
+    del ops_extras  # uv hoists all companions, whichever extras are asked for.
     source_lines: list[str] = [f'ops = {ops.uv_source_inline()}']
     companion_direct: list[str] = []
     for pkg, subdir in _COMPANION_PACKAGES.values():
@@ -1059,30 +1399,37 @@ def _patch_pyproject_uv(
             out, _UV_CONFIG_SETTINGS_PACKAGE, ['ops = { editable_mode = "compat" }']
         )
 
-    dep_entries = ', '.join(f'"{d}"' for d in companion_direct)
-    # PEP 621 project deps. Anchored at start-of-line so we don't match
-    # the trailing "dependencies = [" inside e.g. build-constraint-dependencies.
-    if 'dependencies' in parsed.get('project', {}):
-        out = re.sub(
-            r"""(?xm)
-            ^ dependencies   # array name, must start the line
-            \s* = \s* \[     # the array opener
-            """,
-            f'dependencies = [\n  {dep_entries},',
-            out,
-            count=1,
-        )
-    # PEP 735 dep-groups that declare ops directly. Same anchoring.
-    for group_name in _ops_bearing_dep_group_names(parsed):
-        out = re.sub(
-            rf"""(?xm)
-            ^ {re.escape(group_name)}   # the named group, must start the line
-            \s* = \s* \[                # the array opener
-            """,
-            f'{group_name} = [\n    {dep_entries},',
-            out,
-            count=1,
-        )
+    project: Any = parsed.get('project', {})
+    targets: list[tuple[str, str, str | None]] = []
+    extras_with_ops: list[tuple[str, str | None]] = []
+    optional: Any = project.get('optional-dependencies', {})
+    if isinstance(optional, dict):
+        for name, entries in optional.items():
+            declares, marker = _ops_marker(entries)
+            if declares:
+                extras_with_ops.append((str(name), marker))
+    group_names = _ops_bearing_dep_group_names(parsed)
+    if 'dependencies' in project:
+        declares, marker = _ops_marker(project['dependencies'])
+        # Without a direct declaration the companions still go here, because
+        # ops may only arrive transitively (through coordinated-workers, for
+        # example) and uv needs the URL deps hoisted to the top level. The
+        # exception is a project that declares ops only in an extra or a
+        # dependency group, like a library whose ops support is optional or
+        # only needed for its tests: making the companions unconditional
+        # runtime dependencies there is wrong, and with no marker they can
+        # make the project unresolvable for older Pythons it supports
+        # (canonical/hyrum#210).
+        if declares or not (extras_with_ops or group_names):
+            targets.append(('project', 'dependencies', marker))
+    targets.extend(('project.optional-dependencies', n, m) for n, m in extras_with_ops)
+    groups: Any = parsed.get('dependency-groups', {})
+    for group_name in group_names:
+        _, marker = _ops_marker(groups[group_name])
+        targets.append(('dependency-groups', group_name, marker))
+    for section, array, marker in targets:
+        entries = [_with_marker(dep, marker) for dep in companion_direct]
+        out = _prepend_to_array(out, section, array, entries)
 
     # ops HEAD requires Python >=3.10; uv validates against every declared
     # interpreter version, so a lower requires-python causes spurious fails.
@@ -1092,9 +1439,10 @@ def _patch_pyproject_uv(
         "                          # opening quote of the version specifier
         [~>] = 3 \. [89]           # ~=3.8/3.9 or >=3.8/3.9 — the values we lift
         (?: \. \d+ )?              # optional patch component, e.g. >=3.9.2
+        ( , [^"]* )?               # any further clauses, e.g. ,<4.0, kept as they are
         "                          # closing quote
         """,
-        'requires-python = ">=3.10"',
+        r'requires-python = ">=3.10\1"',
         out,
     )
     return out

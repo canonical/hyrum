@@ -579,3 +579,4 @@ openstack-charmers,https://git.launchpad.net/~openstack-charmers/charms/+source/
 ,https://github.com/Abuelodelanada/pi-hole-operator,,auto
 ,https://github.com/canonical/slurm-charms,,auto
 ,https://github.com/canonical/bingo,,auto
+,https://github.com/canonical/microcloud-operator,,auto
