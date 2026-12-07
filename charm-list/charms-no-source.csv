@@ -143,7 +143,6 @@ manila-generic
 manila-netapp
 masakari
 masakari-monitors
-mattermost-k8s
 metacontroller
 metadata-api
 metadata-envoy
