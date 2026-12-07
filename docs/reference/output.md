@@ -148,7 +148,8 @@ The file is written to a temporary name and then renamed, so an interrupted save
     "hyrum_version": "1.0.0a1",
     "target": "unit",
     "patcher": "ops @ https://github.com/canonical/operator@main",
-    "charms_dir": "/home/user/.cache/hyrum/charms"
+    "charms_dir": "/home/user/.cache/hyrum/charms",
+    "python": "3.12"
   },
   "outcomes": [
     {
@@ -170,7 +171,7 @@ The file is written to a temporary name and then renamed, so an interrupted save
 : Schema version of the file. The current version is `3`; `hyrum compare` also reads versions 1 and 2. A file with any other version, or one that is not a hyrum results file at all, is rejected with an error naming the file.
 
 `meta`
-: What produced the run. Every field is a string, and is empty when unknown (files written by older hyrum versions carry no metadata at all). `patcher` is a one-line summary of the run's `--patch` values, or `none`.
+: What produced the run. Every field is a string, and is empty when unknown (files written by older hyrum versions carry no metadata at all). `patcher` is a one-line summary of the run's `--patch` values, or `none`. `python` is the run's `--python` preference as `X.Y`, or `host` when hyrum didn't choose the interpreter. A charm whose `requires-python` doesn't allow that version runs on a different one.
 
 `repo`
 : The charm's path relative to the charms directory, so that runs from different hosts or checkouts compare charm-for-charm.
@@ -241,7 +242,8 @@ With `--format json`, the same diff is printed as a machine-readable object, car
       "hyrum_version": "1.0.0b1",
       "target": "unit",
       "patcher": "none",
-      "charms_dir": "/home/user/.cache/hyrum/charms"
+      "charms_dir": "/home/user/.cache/hyrum/charms",
+      "python": "3.12"
     }
   },
   "current": {
@@ -251,7 +253,8 @@ With `--format json`, the same diff is printed as a machine-readable object, car
       "hyrum_version": "1.0.0b1",
       "target": "unit",
       "patcher": "ops @ canonical:main",
-      "charms_dir": "/home/user/.cache/hyrum/charms"
+      "charms_dir": "/home/user/.cache/hyrum/charms",
+      "python": "3.12"
     }
   },
   "diff": {
