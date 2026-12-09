@@ -157,9 +157,8 @@ allow-star-arg-any = true
 "src/hyrum/_cli.py" = ["print"]  # T201
 "tools/*" = ["print"]  # T201
 ".github/*" = ["print"]  # T201
-# copyright is a standard Sphinx variable name.
 "docs/conf.py" = [
-    "builtin-variable-shadowing",  # A001
+    "builtin-variable-shadowing",  # A001: `copyright` is a standard Sphinx variable name.
     "D",
 ]
 
