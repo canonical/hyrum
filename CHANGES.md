@@ -1,3 +1,37 @@
+# 1.1.0 - 11 December 2026
+
+## Features
+
+* Let the charm list pin a repository to a commit ([#215](https://github.com/canonical/hyrum/pull/215))
+* Include canonical/operator's example charms in the collection ([#222](https://github.com/canonical/hyrum/pull/222))
+
+## Fixes
+
+* Unpin the uv relock's Python and report a failed relock as a patcher error ([#174](https://github.com/canonical/hyrum/pull/174))
+* Patch ops in place in the PEP 508 arrays of Poetry charms ([#172](https://github.com/canonical/hyrum/pull/172))
+* Inject the ops companions as URL requirements in uv charms ([#173](https://github.com/canonical/hyrum/pull/173))
+* Make get-charms --limit fetch the next slice, not the same one ([#151](https://github.com/canonical/hyrum/pull/151))
+* Run a monorepo's root harness when its charms can't run on their own ([#175](https://github.com/canonical/hyrum/pull/175))
+* Install a local-path ops in compat editable mode so Pyright resolves it ([#171](https://github.com/canonical/hyrum/pull/171))
+* Patch ops where a charm declares it in tox.ini deps ([#176](https://github.com/canonical/hyrum/pull/176))
+* Don't let anything a check starts outlive it ([#221](https://github.com/canonical/hyrum/pull/221))
+* Keep markers and scope companions to the arrays that declare ops in uv projects ([#213](https://github.com/canonical/hyrum/pull/213))
+* Patch ops in local path dependencies inside the repository ([#214](https://github.com/canonical/hyrum/pull/214))
+* Release shared path dependency patches even if a restore fails ([#251](https://github.com/canonical/hyrum/pull/251))
+
+## Documentation
+
+* Serve rendered HTML instead of raw markdown on GitHub Pages ([#204](https://github.com/canonical/hyrum/pull/204))
+* Prepare for publishing docs under canonical.com/juju/docs ([#220](https://github.com/canonical/hyrum/pull/220))
+* Remove the unavailable rst2html dependency by @akcano ([#235](https://github.com/canonical/hyrum/pull/235))
+
+## CI
+
+* Make pip-audit run on a frozen requirements.txt file ([#183](https://github.com/canonical/hyrum/pull/183))
+* Open an issue when the scheduled charm-list refresh fails ([#218](https://github.com/canonical/hyrum/pull/218))
+* Make releases with the propose and draft-release workflows ([#181](https://github.com/canonical/hyrum/pull/181))
+* Exclude docs from dependabot uv updates ([#245](https://github.com/canonical/hyrum/pull/245))
+
 # 1.0.0 - 03 October 2026
 
 ## Features
