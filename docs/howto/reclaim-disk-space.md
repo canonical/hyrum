@@ -19,7 +19,7 @@ hyrum clean --dry-run
 ```text
 2026-07-28T08:47:35Z INFO Would remove canonical/charm-apt-mirror/.tox (412.8 MiB)
 2026-07-28T08:47:35Z INFO Would remove canonical/charm-apt-mirror/__pycache__ (1.2 MiB)
-Would reclaim 11.3 GiB from 1274 artefacts.
+Would reclaim 11.3 GiB from 1274 items.
 ```
 
 ## Clean the charms directory
@@ -29,7 +29,7 @@ hyrum clean
 ```
 
 ```text
-Reclaimed 11.3 GiB from 1274 artefacts.
+Reclaimed 11.3 GiB from 1274 items.
 ```
 
 The checkouts stay, so a later `hyrum get-charms` pulls rather than clones, and a later `hyrum check` starts from a clean environment in each charm.
