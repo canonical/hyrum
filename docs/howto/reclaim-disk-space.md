@@ -6,11 +6,11 @@ myst:
 
 # How to reclaim disk space
 
-A fleet run leaves build artefacts in every charm it touches: `.tox`, `.venv`, tool caches, `__pycache__`. Across several hundred charms these reach tens of gigabytes, on top of the checkouts themselves. `hyrum clean` removes the artefacts and leaves the git checkouts alone, so the next run does not have to clone everything again.
+A fleet run leaves build output in every charm it touches: `.tox`, `.venv`, tool caches, `__pycache__`. Across several hundred charms this reaches tens of gigabytes, on top of the checkouts themselves. `hyrum clean` removes the build output and leaves the git checkouts alone, so the next run does not have to clone everything again.
 
 ## See what would go
 
-`--dry-run` reports each artefact and what it holds, without removing anything:
+`--dry-run` reports each file or directory and how much it holds, without removing anything:
 
 ```text
 hyrum clean --dry-run

@@ -15,7 +15,7 @@ hyrum [--version] COMMAND ...
 Hyrum exposes five subcommands:
 
 - `hyrum check TARGET [OPTIONS]` — run `TARGET` (a tox environment name or make target, for example `unit`, `lint`) across many charm repos.
-- `hyrum clean [OPTIONS]` — remove the build artefacts a run leaves behind, keeping the checkouts.
+- `hyrum clean [OPTIONS]` — remove the build output a run leaves behind, keeping the checkouts.
 - `hyrum compare BASELINE CURRENT [OPTIONS]` — diff two saved runs.
 - `hyrum get-charms [OPTIONS]` — clone or update every charm listed in a CSV into the charms directory.
 - `hyrum show PATH [OPTIONS]` — print the status summary of a saved run.
@@ -44,7 +44,7 @@ hyrum check [OPTIONS] TARGET
 : Default: `.*` (all charms)
 
 `--limit N`
-: Stop once *N* charms have been selected to run (0 = no limit). Charms that the filters skip do not count towards *N*, but they still appear in the skipped tally, so `--limit 1` always gives one run if any charm is runnable at all.
+: Stop once *N* charms have been selected to run (0 = no limit). Charms that the filters skip do not count against *N*, but they still appear in the skipped tally, so `--limit 1` always gives one run if any charm is runnable at all.
 : Default: `0`
 
 `--framework {scenario,jubilant}`
@@ -101,7 +101,7 @@ hyrum check [OPTIONS] TARGET
 : - `charms.<author>.v<n>.<lib> -> <spec>` — patch a vendored charm library to a package. The left side is the dotted import path of the vendored `lib/charms/<author>/v<n>/<lib>.py` file; `<spec>` is any of the forms above for the replacement package, for example `charms.operator_libs_linux.v0.apt -> charmlibs-apt==1.0.0`.
 : The `owner:branch` shorthand is only accepted for `ops` and `charmlibs-*` packages. Any other package needs an explicit `git+<url>` or bare `https://…` URL.
 : When the patched package is `ops`, hyrum also rewrites the `ops[testing]` and `ops[tracing]` companion packages from matching subdirectories of the operator monorepo.
-: Extras written into `SPEC` are not honoured: the patcher preserves whatever extras the charm itself declares.
+: Extras written into `SPEC` are ignored: the patcher preserves whatever extras the charm itself declares.
 : Default: `ops @ canonical:main`
 
 `--poetry-executable CMD`
@@ -191,7 +191,7 @@ The three save options are mutually exclusive. When none of them is given, hyrum
 hyrum clean [OPTIONS]
 ```
 
-Remove the build artefacts a `check` run leaves in each charm — `.tox`, `.venv`, tool caches, `__pycache__` — while leaving the git checkouts in place, so the next run does not have to clone everything again. Across the whole collection these reach tens of gigabytes.
+Remove the build output a `check` run leaves in each charm — `.tox`, `.venv`, tool caches, `__pycache__` — while leaving the git checkouts in place, so the next run does not have to clone everything again. Across the whole collection this reaches tens of gigabytes.
 
 ### Options
 
@@ -207,7 +207,7 @@ Remove the build artefacts a `check` run leaves in each charm — `.tox`, `.venv
 : Clean a directory that does not look like a charms directory. Without this, hyrum refuses, so that a mistyped `--charms-dir` cannot recursively delete something else.
 
 `--no-lock`
-: Do not take a per-charm lock before removing that charm's artefacts. A concurrent `check` run then has its `.tox` or `.venv` deleted mid-run, so only use this when nothing else is running.
+: Do not take a per-charm lock before removing that charm's build output. A concurrent `check` run then has its `.tox` or `.venv` deleted mid-run, so only use this when nothing else is running.
 
 `--quiet`
 : Suppress non-error output.
@@ -229,7 +229,7 @@ Charms are matched by their path relative to the charms directory, so two runs f
 : Default: `--no-fail-on-regression`
 
 `--format {text,markdown,json}`
-: `text`: the colourised status-level summary, preceded by a line of metadata for each run.
+: `text`: the styled status-level summary, preceded by a line of metadata for each run.
 : `markdown`: a document with a pass-rate paragraph, a list per change category, and a table with one row per non-passing charm, including each run's failure summary. Suitable for pasting into an issue or pull request.
 : `json`: the same diff as a machine-readable object, carrying both runs' metadata, the per-category charm lists, and the pass-rate counts. Versioned separately from the saved-results format. See [Output reference](output).
 : Default: `text`
@@ -293,7 +293,7 @@ Exits `0` whatever the run contained: `show` displays a run, it does not gate on
 : Suppress the header row of the summary table.
 
 `--format {text,markdown,json}`
-: `text`: the colourised status-level summary.
+: `text`: the styled status-level summary.
 : `markdown`: the same table in markdown.
 : `json`: the same outcomes as a machine-readable object.
 : Default: `text`
@@ -322,7 +322,7 @@ Exits `0` whatever the run contained: `show` displays a run, it does not gate on
 : Default charms directory used by both `hyrum check --charms-dir` and `hyrum get-charms --dest`. Overridden by the explicit flag.
 
 `NO_COLOR`
-: When set to a non-empty value (any value, not just `1`), suppresses ANSI colour in the summary table even on a tty. Setting it to the empty string leaves colour enabled.
+: When set to a non-empty value (any value, not just `1`), suppresses ANSI styling in the summary table even on a tty. Setting it to the empty string leaves styling enabled.
 
 `TOX_OVERRIDE`
 : Read and appended to by `--host-env-defaults` so that tox `pass_env` entries propagate into the testenv. See [Host prerequisites for fleet runs](#host-prerequisites-for-fleet-runs).

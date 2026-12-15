@@ -74,7 +74,7 @@ hyrum check unit --patch 'ops @ canonical:fix/my-change' \
 
 Some charms declare a `requires-python` that is higher than the Python you are running hyrum under. When `--auto-python` is enabled (the default), hyrum wraps `poetry lock` with `uv run --python X.Y` so that Poetry runs under the charm's minimum Python version.
 
-Disable this behaviour if it causes problems:
+Turn this off if it causes problems:
 
 ```text
 hyrum check unit --patch 'ops @ canonical:fix/my-change' --no-auto-python

@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: The repository layouts hyrum recognises and the order in which its skip filters are applied.
+    description: The repository layouts hyrum supports and the order in which its skip filters are applied.
 ---
 
 # Charm discovery and filtering

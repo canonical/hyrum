@@ -46,7 +46,7 @@ A bare `https://…` URL is accepted too:
 hyrum check unit --patch 'requests @ https://github.com/psf/requests@main'
 ```
 
-`#subdirectory=<path>` is honoured for git sources where the package lives in a monorepo subdirectory:
+`#subdirectory=<path>` is supported for git sources where the package lives in a monorepo subdirectory:
 
 ```text
 hyrum check unit --patch 'mylib @ git+https://github.com/me/monorepo@main#subdirectory=packages/mylib'

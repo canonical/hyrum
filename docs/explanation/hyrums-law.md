@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: How Hyrum's Law applies to the ops library and why hyrum exists to surface charms that depend on observable behaviour before it changes.
+    description: How Hyrum's Law applies to the ops library and why hyrum exists to surface charms that depend on observable details before they change.
 ---
 
 # Hyrum's Law and this tool
@@ -10,15 +10,15 @@ myst:
 
 [Hyrum's Law](https://www.hyrumslaw.com/), stated by Hyrum Wright, reads:
 
-> With a sufficient number of users of an API, it does not matter what you promise in the contract: all observable behaviours of your system will be depended on by somebody.
+> With a sufficient number of users of an API, it does not matter what you promise in the contract: all observable behaviors of your system will be depended on by somebody.
 
-Once a library has enough consumers, *any* observable behaviour will be relied on by some consumer, including behaviours the library author thought of as implementation details, bugs, or accidents of timing. When the library changes that behaviour, some consumer breaks, even if the change was well within the documented contract.
+Once a library has enough consumers, *anything* observable about it will be relied on by some consumer, including things the library author thought of as implementation details, bugs, or accidents of timing. When the library changes one of those things, some consumer breaks, even if the change was well within the documented contract.
 
 ## Why this matters for ops
 
-The `ops` library (from `canonical/operator`) is the foundation for all Juju charms written in Python. It has a large and diverse set of consumers, each with its own test suite. When the ops team changes a behaviour (a method signature, an exception type, a hook-dispatch order, an internal class that leaked into the public namespace), they cannot reliably predict which charms will break by reading the source code alone. Consumer code evolves independently and may depend on behaviour that was never part of the public API.
+The `ops` library (from `canonical/operator`) is the foundation for all Juju charms written in Python. It has a large and diverse set of consumers, each with its own test suite. When the ops team changes something observable (a method signature, an exception type, a hook-dispatch order, an internal class that leaked into the public namespace), they cannot reliably predict which charms will break by reading the source code alone. Consumer code evolves independently and may depend on details that were never part of the public API.
 
-Charm libraries make the same problem worse. Traditionally a charm library is *vendored*: charmcraft fetches a single-file copy into `lib/charms/<author>/v<n>/<lib>.py`, so every consumer holds its own copy, at whatever version it last fetched, which is precisely the situation in which a behaviour change is hard to assess.
+Charm libraries make the same problem worse. Traditionally a charm library is *vendored*: charmcraft fetches a single-file copy into `lib/charms/<author>/v<n>/<lib>.py`, so every consumer holds its own copy, at whatever version it last fetched, which is precisely the situation in which the effect of a change is hard to assess.
 
 ## What hyrum does
 

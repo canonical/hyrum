@@ -12,7 +12,7 @@ explanation/index
 
 Hyrum bulk-runs a check (typically lint or unit tests) across many charm repositories, optionally patching one of their dependencies first.
 
-The primary use case is pointing every charm's `ops` dependency at a development branch of the [operator](https://github.com/canonical/operator) repository to find out which charms break before shipping the change. Named after [Hyrum's Law](https://www.hyrumslaw.com/): once you have enough users, every observable behaviour of your code is depended on by somebody.
+The primary use case is pointing every charm's `ops` dependency at a development branch of the [operator](https://github.com/canonical/operator) repository to find out which charms break before shipping the change. Named after [Hyrum's Law](https://www.hyrumslaw.com/): once you have enough users, anything observable about your code is depended on by somebody.
 
 ```{warning}
 Hyrum executes third-party code on your machine. Unit tests — and, in principle, even lint hooks — run with your user's privileges: anything you can do, a test can do. Charm test suites may not mock every side effect, so a test may write or delete files anywhere your user can reach, install packages, modify `crontab`, download arbitrary content, or reach out to the network.
@@ -45,7 +45,7 @@ hyrum compare ~/.cache/hyrum/results/unit.auto.prev.json \
 # Print a saved run again, without rerunning it:
 hyrum show ~/.cache/hyrum/results/unit.auto.json
 
-# Remove the build artefacts the runs left behind, keeping the checkouts:
+# Remove the build output the runs left behind, keeping the checkouts:
 hyrum clean
 ```
 

@@ -26,7 +26,7 @@ Technical specifications for hyrum's command-line surface, the `hyrum.toml` conf
 : The dependency declarations, patch subjects, testing frameworks, and runner backends hyrum supports.
 
 **[Charm discovery and filtering](charm-discovery)**
-: The repository layouts hyrum recognises and the order its skip filters are applied in.
+: The repository layouts hyrum supports and the order its skip filters are applied in.
 
 **[Extending hyrum](extending)**
 : The `Patcher` and `Runner` protocols, for adapting or extending hyrum.
