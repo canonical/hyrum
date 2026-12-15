@@ -87,7 +87,7 @@ hyrum clean
 ```
 ````
 
-## How this documentation is organized
+## How this documentation is organised
 
 This documentation uses the [Diátaxis documentation structure](https://diataxis.fr/).
 
