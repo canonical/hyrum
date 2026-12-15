@@ -33,7 +33,7 @@ Patching a charm means rewriting its working tree, so two runs over one charms d
 
 ## Outcome statuses and attribution
 
-`pool.Outcome` gives three paths through the pool a common form:
+`pool.Outcome` gives a common form to the pool's three paths:
 
 - A pre-pool skip (filtered out before patching): `status='skipped'`.
 - A patcher failure: `status='patcher_error'` with the error message in `outcome.error`.
