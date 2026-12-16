@@ -51,27 +51,50 @@ hyrum clean
 
 ## In this documentation
 
-::::{grid} 1 1 2 2
+### Get started
 
-:::{grid-item-card} [Tutorial](tutorial/index)
-A hands-on walkthrough: populate a charms directory, run hyrum, and read the report.
-:::
+{doc}`Tutorial <tutorial/first-run>` — A hands-on introduction to Hyrum
 
-:::{grid-item-card} [How-to guides](howto/index)
-Task-focused guides: install, filter runs, patch a dependency, triage results, and reclaim disk space.
-:::
+### Use Hyrum
 
-:::{grid-item-card} [Reference](reference/index)
-CLI options, `hyrum.toml` configuration, output statuses, and what hyrum supports.
-:::
+````{domain} Use Hyrum
+```{slice} CLI
+{doc}`Overview <explanation/hyrums-law>` slice
+{doc}`Install <howto/install>`
+{doc}`Command reference <reference/cli>`
+{doc}`Configuration <reference/configuration>`
+{doc}`Reclaim disk space <howto/reclaim-disk-space>`
+```
 
-:::{grid-item-card} [Explanation](explanation/index)
-Background on Hyrum's Law and the design decisions behind hyrum.
-:::
+```{slice} Patching
+{doc}`Overview <explanation/design>` slice
+{doc}`Run Hyrum <howto/run-charm-list>`
+{doc}`Patch ops <howto/patch-ops-branch>`
+{doc}`Patch other dependencies <howto/patch-other-dependency>`
+{doc}`Supported charms <reference/supported-charms>`
+```
 
-::::
+```{slice} Charm selection
+{doc}`Filter a run <howto/filter-a-run>`
+{doc}`Charm discovery and filters <reference/charm-discovery>`
+```
 
-This documentation uses the [Diátaxis](https://diataxis.fr/) documentation structure.
+```{slice} Results
+{doc}`Triage a run <howto/triage-a-run>`
+{doc}`Compare runs <howto/compare-runs>`
+{doc}`Suppress results <howto/suppress-results>`
+{doc}`Output reference <reference/output>`
+```
+````
+
+## How this documentation is organized
+
+This documentation uses the [Diátaxis documentation structure](https://diataxis.fr/).
+
+- {doc}`Tutorial <tutorial/index>`
+- {doc}`How-to guides <howto/index>`
+- {doc}`Reference <reference/index>`
+- {doc}`Explanation <explanation/index>`
 
 ## Project and community
 
