@@ -90,7 +90,7 @@ The published docs at [canonical.com/juju/docs/hyrum](https://canonical.com/juju
 
 The docs are based on Canonical's [Sphinx Stack](https://github.com/canonical/sphinx-stack). To upgrade Sphinx Stack, see [Update the new Sphinx Stack](https://documentation.ubuntu.com/sphinx-stack/latest/how-to/update-sphinx-stack/new-sphinx-stack/). The hyrum maintainers handle this.
 
-Sphinx Stack provides [`docs/conf.py`](./docs/conf.py), which we've customised with project metadata (as expected).
+Sphinx Stack provides [`docs/conf.py`](./docs/conf.py), which we've filled in with project metadata (as expected).
 
 ## Contributing docs
 

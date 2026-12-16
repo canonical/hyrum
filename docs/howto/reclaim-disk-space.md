@@ -6,11 +6,11 @@ myst:
 
 # How to reclaim disk space
 
-A fleet run leaves build artefacts in every charm it touches: `.tox`, `.venv`, tool caches, `__pycache__`. Across several hundred charms these reach tens of gigabytes, on top of the checkouts themselves. `hyrum clean` removes the artefacts and leaves the git checkouts alone, so the next run does not have to clone everything again.
+A fleet run leaves build output in every charm it touches: `.tox`, `.venv`, tool caches, `__pycache__`. Across several hundred charms this reaches tens of gigabytes, on top of the checkouts themselves. `hyrum clean` removes the build output and leaves the git checkouts alone, so the next run does not have to clone everything again.
 
 ## See what would go
 
-`--dry-run` reports each artefact and what it holds, without removing anything:
+`--dry-run` reports each file or directory and how much it holds, without removing anything:
 
 ```text
 hyrum clean --dry-run
@@ -19,7 +19,7 @@ hyrum clean --dry-run
 ```text
 2026-07-28T08:47:35Z INFO Would remove canonical/charm-apt-mirror/.tox (412.8 MiB)
 2026-07-28T08:47:35Z INFO Would remove canonical/charm-apt-mirror/__pycache__ (1.2 MiB)
-Would reclaim 11.3 GiB from 1274 artefacts.
+Would reclaim 11.3 GiB from 1274 items.
 ```
 
 ## Clean the charms directory
@@ -29,7 +29,7 @@ hyrum clean
 ```
 
 ```text
-Reclaimed 11.3 GiB from 1274 artefacts.
+Reclaimed 11.3 GiB from 1274 items.
 ```
 
 The checkouts stay, so a later `hyrum get-charms` pulls rather than clones, and a later `hyrum check` starts from a clean environment in each charm.

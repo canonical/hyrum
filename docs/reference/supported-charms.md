@@ -51,4 +51,4 @@ Jubilant is detectable, but hyrum does not run integration tests, so only charms
 | tox | `tox.ini` | `tox -e <target>` |
 | make | `Makefile` | `make <target>` |
 
-When both are present, hyrum prefers tox. When the requested target is missing, it falls back to the other backend. GNU make's missing-target behaviour is ambiguous (non-zero exit or a warning), so hyrum probes with `make -nq` before running.
+When both are present, hyrum prefers tox. When the requested target is missing, it falls back to the other backend. GNU make's response to a missing target is ambiguous (non-zero exit or a warning), so hyrum probes with `make -nq` before running.

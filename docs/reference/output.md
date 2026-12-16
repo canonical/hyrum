@@ -37,7 +37,7 @@ A patcher skips a charm, rather than reporting `patcher_error`, when the charm s
 
 ## Summary table
 
-After all charms have been processed, hyrum prints a plain-text tally. Columns are separated by two spaces; ANSI colour is applied to status names when stdout is a tty and `NO_COLOR` is unset or empty.
+After all charms have been processed, hyrum prints a plain-text tally. Columns are separated by two spaces; ANSI styling is applied to status names when stdout is a tty and `NO_COLOR` is unset or empty.
 
 ```text
 hyrum: unit
@@ -93,7 +93,7 @@ Paths under your home directory are rewritten to `~/…` in log messages, so tha
 
 ## Log files
 
-When `--log-dir PATH` is set, hyrum writes one log file per charm. ANSI escape sequences are stripped from the captured output before it is written, since tox forces colour on its subprocesses. Each file name is constructed from the charm's path relative to the charms directory, with `/` replaced by `__`:
+When `--log-dir PATH` is set, hyrum writes one log file per charm. ANSI escape sequences are stripped from the captured output before it is written, since tox forces its subprocesses to emit them. Each file name is constructed from the charm's path relative to the charms directory, with `/` replaced by `__`:
 
 | Charm path (relative to charms directory) | Log file name |
 |-------------------------------------------|---------------|
@@ -176,7 +176,7 @@ The file is written to a temporary name and then renamed, so an interrupted save
 : The charm's path relative to the charms directory, so that runs from different hosts or checkouts compare charm-for-charm.
 
 `summary`
-: A one-line summary of why the charm did not pass, extracted heuristically from the runner's output — a pytest tally, an exception class, a missing build tool, a resolver error, or a generic `exit N` when nothing recognisable was found. Empty for charms that passed.
+: A one-line summary of why the charm did not pass, extracted heuristically from the runner's output — a pytest tally, an exception class, a missing build tool, a resolver error, or a generic `exit N` when nothing more specific was found. Empty for charms that passed.
 
 ## Comparison output
 

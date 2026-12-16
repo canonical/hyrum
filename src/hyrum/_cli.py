@@ -1224,7 +1224,7 @@ def _add_compare_subparser(
         choices=['text', 'markdown', 'json'],
         default='text',
         help=(
-            'text: the colourised status-level summary. markdown: a table with one row '
+            'text: the styled status-level summary. markdown: a table with one row '
             'per non-passing charm and a per-run failure summary. json: the same diff '
             "as a machine-readable object, with both runs' metadata. [default: text]"
         ),
@@ -1301,9 +1301,9 @@ def _add_clean_subparser(
 ) -> argparse.ArgumentParser:
     parser = subparsers.add_parser(
         'clean',
-        help='Remove build artefacts from the charms directory, keeping the checkouts.',
+        help='Remove build output from the charms directory, keeping the checkouts.',
         description=(
-            'Remove the build artefacts a check run leaves in each charm (.tox, .venv, '
+            'Remove the build output a check run leaves in each charm (.tox, .venv, '
             'tool caches, __pycache__) while leaving the git checkouts in place, so the '
             'next run does not have to clone everything again.'
         ),
@@ -1331,7 +1331,7 @@ def _add_clean_subparser(
         '--no-lock',
         action='store_true',
         help=(
-            "Do not take a per-charm lock before removing that charm's artefacts. "
+            "Do not take a per-charm lock before removing that charm's build output. "
             'A concurrent check run then has its .tox or .venv deleted mid-run, so '
             'only use this when nothing else is running.'
         ),
@@ -1374,7 +1374,7 @@ def _add_show_subparser(
         choices=['text', 'markdown', 'json'],
         default='text',
         help=(
-            'text: the colourised status-level summary. markdown: the same table in '
+            'text: the styled status-level summary. markdown: the same table in '
             'markdown. json: the same outcomes as a machine-readable object. [default: text]'
         ),
     )
@@ -1700,7 +1700,7 @@ def _run_clean(args: argparse.Namespace) -> int:
 
     if not args.quiet:
         verb = 'Would reclaim' if args.dry_run else 'Reclaimed'
-        noun = 'artefact' if removed == 1 else 'artefacts'
+        noun = 'item' if removed == 1 else 'items'
         print(f'{verb} {_clean.format_size(reclaimed)} from {removed} {noun}.')
     # A reclaim that did not happen has to say so: `hyrum clean && hyrum check`
     # would otherwise carry on believing the disk came back, which is the

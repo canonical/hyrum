@@ -42,7 +42,7 @@ hyrum get-charms --workers 4
 
 For each row in the CSV, hyrum clones the repository (shallow) into `<dest>/<owner>/<name>`, or pulls it if the directory is already present. A row that names a branch is cloned into `<dest>/<owner>/<name>-<branch>`. Repositories that host multiple charms in subdirectories are cloned once.
 
-Clones run concurrently, capped at `--workers` git processes, so that a list of several hundred repositories cannot exhaust the process file-descriptor limit. Only the `Repository` column is required in the CSV; `Branch (if not the default)` is honoured if present, and every other column is ignored.
+Clones run concurrently, capped at `--workers` git processes, so that a list of several hundred repositories cannot exhaust the process file-descriptor limit. Only the `Repository` column is required in the CSV; `Branch (if not the default)` is used if present, and every other column is ignored.
 
 Rows that resolve to a checkout directory an earlier row already claimed are skipped, and the run reports how many. A charm listed twice under two different teams is real metadata, so the CSV itself is left alone — only the second clone is skipped. Rows that differ by branch get their own directory, so they are not duplicates.
 

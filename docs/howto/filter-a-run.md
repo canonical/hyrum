@@ -84,7 +84,7 @@ hyrum check unit --patch 'ops @ canonical:fix/my-change' \
 hyrum check unit --no-patch --limit 1
 ```
 
-Charms that the filters skip — legacy charms, charms with no Python source, charms without the requested target — do not count towards *N*. They still show up in the skipped tally, so the summary stays honest about what was looked at on the way there.
+Charms that the filters skip — legacy charms, charms with no Python source, charms without the requested target — do not count against *N*. They still show up in the skipped tally, so the summary stays honest about what was looked at on the way there.
 
 ## Combine filters
 
