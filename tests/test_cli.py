@@ -1593,7 +1593,7 @@ def test_clean_removes_artefacts_and_reports_what_it_reclaimed(
 ):
     cache = _cache_with_artefacts(tmp_path)
     assert _run(['clean', '--charms-dir', str(cache)]) == 0
-    assert 'Reclaimed 2.0 KiB from 1 artefact.' in capsys.readouterr().out
+    assert 'Reclaimed 2.0 KiB from 1 item.' in capsys.readouterr().out
     assert not (cache / 'a-charm' / '.tox').exists()
     assert (cache / 'a-charm' / 'charmcraft.yaml').exists()
 
@@ -1601,7 +1601,7 @@ def test_clean_removes_artefacts_and_reports_what_it_reclaimed(
 def test_clean_dry_run_removes_nothing(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]):
     cache = _cache_with_artefacts(tmp_path)
     assert _run(['clean', '--charms-dir', str(cache), '--dry-run']) == 0
-    assert 'Would reclaim 2.0 KiB from 1 artefact.' in capsys.readouterr().out
+    assert 'Would reclaim 2.0 KiB from 1 item.' in capsys.readouterr().out
     assert (cache / 'a-charm' / '.tox' / 'big').exists()
 
 

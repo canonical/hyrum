@@ -58,4 +58,4 @@ Strategic notes: triage-a-run investigates a single run, with the status semanti
 : Use `hyrum.toml` to exclude repositories from a run.
 
 **[Reclaim disk space](reclaim-disk-space)**
-: Use `hyrum clean` to remove the build artefacts a run leaves behind, keeping the checkouts.
+: Use `hyrum clean` to remove the build output a run leaves behind, keeping the checkouts.

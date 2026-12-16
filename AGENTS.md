@@ -12,8 +12,8 @@ it breaks. The runner backend is either `tox` or `make`, auto-detected per
 charm.
 
 Named for [Hyrum's law](https://www.hyrumslaw.com/): the tool exists to
-surface the consumers who depend on observable behaviour of an upstream
-dependency before that behaviour changes.
+surface the consumers who depend on observable details of an upstream
+dependency before those details change.
 
 ## Common Commands
 

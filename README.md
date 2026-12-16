@@ -1,6 +1,6 @@
 # hyrum
 
-> Named after [Hyrum's Law](https://www.hyrumslaw.com/): once you have enough users, every observable behaviour of your code is depended on by somebody. This tool exists to find out who that "somebody" is — by running a proposed dependency change against a fleet of consumer repositories before you ship it.
+> Named after [Hyrum's Law](https://www.hyrumslaw.com/): once you have enough users, anything observable about your code is depended on by somebody. This tool exists to find out who that "somebody" is — by running a proposed dependency change against a fleet of consumer repositories before you ship it.
 
 Bulk-run a check (typically lint or unit tests) across many charm repositories, optionally patching one of their dependencies first.
 

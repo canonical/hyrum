@@ -48,7 +48,7 @@ path = "~/hyrum-runs"
 ```
 
 `mode`
-: One of `auto`, `off`, `file`, or `timestamped`. Omit it to get the same "pick by what is on disk" behaviour as the bare-string path form.
+: One of `auto`, `off`, `file`, or `timestamped`. Omit it to get the same "pick by what is on disk" rule as the bare-string path form.
 
 `path`
 : Optional for `auto` (defaults to `~/.cache/hyrum/results`), required for `file` and `timestamped`, and rejected for `off`. `~` is expanded.
