@@ -31,4 +31,4 @@ sphinx-llm~=0.4
 sphinx-structured-toc~=0.2
 
 # Vale dependencies
-vale~=3.13
+vale~=3.28
