@@ -33,7 +33,7 @@ def _run(argv: list[str]) -> int:
         if isinstance(exc.code, int):
             return exc.code
         # Mimic the interpreter: a string exit code is printed and exits 1.
-        print(exc.code, file=sys.stderr)
+        print(exc.code, file=sys.stderr)  # ruff: ignore[print]
         return 1
     return 0
 
