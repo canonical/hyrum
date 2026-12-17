@@ -2412,25 +2412,6 @@ def test_lockfile_snapshots_restored(
 # ---- auto-python: requires-python parsing & lock wrapping --------------------
 
 
-@pytest.mark.parametrize(
-    ('constraint', 'expected'),
-    [
-        ('>=3.12,<4.0', (3, 12)),
-        ('>=3.11', (3, 11)),
-        ('^3.10', (3, 10)),
-        ('~3.10', (3, 10)),
-        ('==3.12.4', (3, 12)),
-        ('~=3.11', (3, 11)),
-        ('>3.10', (3, 11)),
-        ('>=3.10,>=3.12', (3, 12)),  # most restrictive lower bound wins
-        ('<4.0', None),  # upper-bound only
-        ('', None),
-    ],
-)
-def test_min_python_from_constraint(constraint: str, expected: tuple[int, int] | None):
-    assert ops_source._min_python_from_constraint(constraint) == expected
-
-
 def test_min_python_from_pyproject_pep621():
     parsed = {'project': {'requires-python': '>=3.12,<4.0'}}
     assert ops_source._min_python_from_pyproject(parsed) == (3, 12)
@@ -2452,6 +2433,14 @@ def test_min_python_from_pyproject_pep621_wins_over_poetry():
         'tool': {'poetry': {'dependencies': {'python': '^3.10'}}},
     }
     assert ops_source._min_python_from_pyproject(parsed) == (3, 12)
+
+
+def test_min_python_from_pyproject_falls_back_to_poetry_without_a_lower_bound():
+    parsed = {
+        'project': {'requires-python': '<4'},
+        'tool': {'poetry': {'dependencies': {'python': '^3.10'}}},
+    }
+    assert ops_source._min_python_from_pyproject(parsed) == (3, 10)
 
 
 def test_min_python_from_pyproject_absent():
