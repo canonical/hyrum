@@ -22,6 +22,20 @@ from hyrum._patchers import base
 logger = logging.getLogger(__name__)
 
 
+# The lines uv prints while it works, before it gets to an error. They name
+# the patched ref and the commit it resolved to, so the same failure reads
+# differently on each side of a comparison, and they push the reason past
+# where a summary is cut off (canonical/hyrum#253).
+_PROGRESS_LINE = re.compile(r'^\s*(?:Using CPython|Updating|Updated|Resolved|Prepared)\b')
+
+
+def _without_progress(stderr: str) -> str:
+    """Return a lock's stderr without uv's progress lines."""
+    return '\n'.join(
+        line for line in stderr.splitlines() if not _PROGRESS_LINE.match(line)
+    ).strip()
+
+
 def snapshot(path: pathlib.Path) -> str | None:
     """Read a file's content, or return ``None`` if it does not exist."""
     if not path.exists():
@@ -474,7 +488,7 @@ def run_lock(
             on_failure_remove.unlink()
         return
     if result.returncode != 0:
-        stderr = result.stderr.decode(errors='replace').strip()
+        stderr = _without_progress(result.stderr.decode(errors='replace'))
         if on_failure_remove is None:
             raise base.PatcherError(f'{cmd[0]} lock failed: {stderr}')
         logger.warning('%s lock failed for %s: %s', cmd[0], repo, stderr)

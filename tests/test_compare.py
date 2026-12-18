@@ -115,7 +115,7 @@ def test_markdown_render_omits_all_passing_charms():
     assert 'alpha' not in output.split('_No')[0].split('Current pass rate')[1]
 
 
-def test_markdown_render_includes_summaries_and_collapses_identical():
+def test_markdown_render_includes_summaries_and_folds_identical_failures():
     base = [
         _o('alpha', 'failed', summary='3 failed; ValueError: bad'),
         _o('beta', 'passed'),
@@ -129,18 +129,17 @@ def test_markdown_render_includes_summaries_and_collapses_identical():
     buf = io.StringIO()
     _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
     output = buf.getvalue()
-    assert '| Charm | Baseline | Current |' in output
-    # alpha: same failure both sides → current cell is "same".
-    alpha_row = next(line for line in output.splitlines() if '| cache/alpha ' in line)
-    assert '| same |' in alpha_row
-    assert '3 failed; ValueError: bad' in alpha_row
-    # beta: a brand-new failure; both sides differ.
-    beta_row = next(line for line in output.splitlines() if '| cache/beta ' in line)
-    assert 'passed' in beta_row
-    assert 'KeyError: x' in beta_row
-    # gamma: persistent patcher_error → "same" too.
-    gamma_row = next(line for line in output.splitlines() if '| cache/gamma ' in line)
-    assert '| same |' in gamma_row
+    changed, folded = output.split('<details>')
+    # beta: a brand-new failure, in its own table with both runs.
+    assert '## New failures\n\n| Charm | Baseline | Current |' in changed
+    assert '| cache/beta | passed | failed: 1 failed; KeyError: x |' in changed
+    # alpha and gamma fail the same way in both runs, so they are folded away
+    # with one column.
+    assert '<summary>2 charms that fail the same way in both runs</summary>' in folded
+    assert '| Charm | Both runs |' in folded
+    assert '| cache/alpha | failed: 3 failed; ValueError: bad |' in folded
+    assert '| cache/gamma | patcher_error: patcher: lock failed |' in folded
+    assert 'alpha' not in changed
 
 
 def test_markdown_escapes_pipes_in_summary():
@@ -175,9 +174,24 @@ def test_markdown_render_shows_new_failures_resolved_and_errors_sections():
     buf = io.StringIO()
     _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
     output = buf.getvalue()
-    assert '## New failures\n\n- cache/alpha' in output
-    assert '## Resolved\n\n- cache/beta' in output
-    assert '## New errors\n\n- cache/gamma' in output
+    assert (
+        '## New failures\n\n| Charm | Baseline | Current |\n| --- | --- | --- |\n| cache/alpha |'
+        in output
+    )
+    assert (
+        '## Resolved\n\n| Charm | Baseline | Current |\n| --- | --- | --- |\n| cache/beta |'
+        in output
+    )
+    assert (
+        '## New errors\n\n| Charm | Baseline | Current |\n| --- | --- | --- |\n| cache/gamma |'
+        in output
+    )
+    # Each kind of change is in its own section, worse first.
+    assert (
+        output.index('## New failures')
+        < output.index('## New errors')
+        < output.index('## Resolved')
+    )
 
 
 def test_markdown_render_omits_empty_sections():
@@ -323,3 +337,137 @@ def test_markdown_render_omits_drift_note_when_charm_sets_match():
 def test_as_dict_includes_computed_properties():
     result = _compare.diff([_o('alpha', 'passed')], [_o('beta', 'passed')])
     assert result.as_dict()['disjoint'] is True
+
+
+def test_diff_unresolvable_dependencies_are_not_new_failures():
+    base = [_o('alpha', 'passed'), _o('beta', 'passed'), _o('gamma', 'passed')]
+    cur = [
+        _o('alpha', 'failed', summary='uv resolve: no solution'),
+        _o('beta', 'patcher_error', summary='uv lock failed: No solution found when resolving'),
+        _o('gamma', 'failed', summary='1 failed; AssertionError x1'),
+    ]
+    result = _compare.diff(base, cur)
+    assert result.new_unresolvable == ['/cache/alpha', '/cache/beta']
+    assert result.new_failures == ['/cache/gamma']
+    assert result.new_errors == []
+    assert result.regressions == ['/cache/alpha', '/cache/beta', '/cache/gamma']
+
+
+def test_markdown_render_explains_unresolvable_dependencies():
+    base = [_o('alpha', 'passed')]
+    cur = [_o('alpha', 'failed', summary='uv resolve: no solution')]
+    buf = io.StringIO()
+    _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
+    output = buf.getvalue()
+    assert "## Dependencies don't resolve\n\nThese passed in the baseline" in output
+    assert "0 new failures, 1 that don't resolve" in output
+
+
+def test_normalise_detail_drops_uv_fetch_progress():
+    # The two sides fetch different refs, so the progress lines always differ.
+    baseline = (
+        'uv lock failed: Using CPython 3.12.16    Updating https://github.com/canonical/operator '
+        '(3.10.1)     Updated https://github.com/canonical/operator (d0…'
+    )
+    current = (
+        'uv lock failed: Using CPython 3.12.16    Updating https://github.com/canonical/operator '
+        '(release-prep-3.11.0)     Updated https://github.com/canonical…'
+    )
+    assert _compare.normalise_detail(baseline) == 'uv lock failed:'
+    assert _compare.normalise_detail(current) == _compare.normalise_detail(baseline)
+
+
+def test_normalise_detail_hides_temporary_directory_names():
+    first = "command ['maturin', '-i', '/home/runner/.cache/uv/builds-v0/.tmp6LnfM1/bin/python']"
+    second = "command ['maturin', '-i', '/home/runner/.cache/uv/builds-v0/.tmpquxXQN/bin/python']"
+    assert _compare.normalise_detail(first) == _compare.normalise_detail(second)
+    assert '/builds-v0/tmp*/bin/python' in _compare.normalise_detail(first)
+
+
+def test_markdown_render_folds_failures_that_differ_only_in_noise():
+    base = [_o('alpha', 'failed', summary='Error: /tmp/.tmpAbCdEf/x failed')]
+    cur = [_o('alpha', 'failed', summary='Error: /tmp/.tmpZyXwVu/x failed')]
+    buf = io.StringIO()
+    _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
+    output = buf.getvalue()
+    assert '## Other changes' not in output
+    assert '1 charm that fail' in output
+
+
+def test_markdown_render_lists_other_changes_to_failures():
+    base = [_o('alpha', 'failed', summary='69 failed, 335 passed')]
+    cur = [_o('alpha', 'failed', summary='4 failed, 415 passed')]
+    buf = io.StringIO()
+    _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
+    output = buf.getvalue()
+    assert '## Other changes' in output
+    assert (
+        '| cache/alpha | failed: 69 failed, 335 passed | failed: 4 failed, 415 passed |' in output
+    )
+    assert '<details>' not in output
+
+
+def test_recheck_drops_changes_that_do_not_repeat():
+    base = [_o('alpha', 'failed'), _o('beta', 'passed'), _o('gamma', 'passed')]
+    cur = [_o('alpha', 'passed'), _o('beta', 'failed'), _o('gamma', 'failed')]
+    result = _compare.diff(base, cur)
+    # alpha's fix and beta's break don't happen again; gamma breaks again, and
+    # nothing about delta was run again.
+    again_base = [_o('alpha', 'failed'), _o('beta', 'passed'), _o('gamma', 'passed')]
+    again_cur = [_o('alpha', 'failed'), _o('beta', 'passed'), _o('gamma', 'failed')]
+    rechecked = _compare.recheck(result, again_base, again_cur)
+    assert rechecked.unrepeatable == ['/cache/alpha', '/cache/beta']
+    assert rechecked.resolved == []
+    assert rechecked.new_failures == ['/cache/gamma']
+    # The pass rates are still those of the full runs.
+    assert rechecked.current_pass_rate == result.current_pass_rate
+
+
+def test_recheck_keeps_charms_that_were_not_run_again():
+    base = [_o('alpha', 'passed')]
+    cur = [_o('alpha', 'failed')]
+    rechecked = _compare.recheck(_compare.diff(base, cur), [], [])
+    assert rechecked.new_failures == ['/cache/alpha']
+    assert rechecked.unrepeatable == []
+
+
+def test_markdown_render_shows_the_second_runs_of_unrepeated_changes():
+    base = [_o('alpha', 'failed', summary='1 failed')]
+    cur = [_o('alpha', 'passed')]
+    again = ([_o('alpha', 'passed')], [_o('alpha', 'passed')])
+    result = _compare.recheck(_compare.diff(base, cur), *again)
+    buf = io.StringIO()
+    _compare.render_markdown(base, cur, result, file=buf, rechecked=again)
+    output = buf.getvalue()
+    assert '## Not repeated when re-run' in output
+    assert '| Charm | Baseline | Current | Baseline again | Current again |' in output
+    assert '| cache/alpha | failed: 1 failed | passed | passed | passed |' in output
+    assert '## Resolved' not in output
+
+
+def test_markdown_render_shows_fixes_beside_charms_that_got_worse():
+    base = [_o('alpha', 'passed'), _o('beta', 'failed')]
+    cur = [_o('alpha', 'failed'), _o('beta', 'passed')]
+    fixes = {
+        '/cache/alpha': [
+            _compare.Fix('https://github.com/canonical/dns-operators/pull/513', 'MERGED'),
+        ],
+    }
+    buf = io.StringIO()
+    _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf, fixes=fixes)
+    output = buf.getvalue()
+    assert '| Charm | Baseline | Current | Pull requests |' in output
+    assert (
+        '[canonical/dns-operators#513](https://github.com/canonical/dns-operators/pull/513)'
+        ' (merged)' in output
+    )
+    # Resolved charms don't need a fix, so their table has no such column.
+    resolved = output.split('## Resolved')[1]
+    assert 'Pull requests' not in resolved
+
+
+def test_load_fixes_rejects_the_wrong_shape():
+    assert _compare.load_fixes({'a/b': [{'url': 'u'}]}) == {'a/b': [_compare.Fix('u')]}
+    for bad in ([], {'a/b': 'u'}, {'a/b': [{'state': 'open'}]}):
+        with pytest.raises(ValueError):
+            _compare.load_fixes(bad)

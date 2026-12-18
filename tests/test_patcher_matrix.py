@@ -401,6 +401,27 @@ def test_a_failed_lock_with_nothing_to_remove_is_a_patcher_error(
         common.run_lock(tmp_path, ['uv', 'lock'], 60)
 
 
+def test_a_failed_lock_leaves_out_uvs_progress_lines(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    # The progress lines name the ref and commit, which differ between the two
+    # sides of a comparison, and push the reason past where a summary is cut.
+    stderr = (
+        b'Using CPython 3.12.16\n'
+        b'   Updating https://github.com/canonical/operator (main)\n'
+        b'    Updated https://github.com/canonical/operator (38f320cc)\n'
+        b'  x No solution found when resolving dependencies:\n'
+        b'  `-> Because paas-charm depends on ops==3.10.0, we can conclude ...\n'
+    )
+    monkeypatch.setattr(common._process, 'run', _Recorder(_Completed(1, stderr)))
+    with pytest.raises(base.PatcherError) as caught:
+        common.run_lock(tmp_path, ['uv', 'lock'], 60)
+    assert str(caught.value) == (
+        'uv lock failed: x No solution found when resolving dependencies:\n'
+        '  `-> Because paas-charm depends on ops==3.10.0, we can conclude ...'
+    )
+
+
 def test_lock_runs_without_hyrums_own_virtualenv(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ):

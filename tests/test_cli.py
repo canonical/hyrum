@@ -991,6 +991,84 @@ def test_cli_compare_markdown_title_includes_target(
     assert '# hyrum run comparison (unit)' in captured.out
 
 
+def test_cli_compare_markdown_takes_a_title_rechecks_and_fixes(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+):
+    def save(name: str, **statuses: str) -> pathlib.Path:
+        path = tmp_path / f'{name}.json'
+        outcomes = [
+            pool.Outcome(repo=pathlib.Path(f'canonical/{charm}'), status=status)
+            for charm, status in statuses.items()
+        ]
+        results.save(outcomes, path, target='unit')
+        return path
+
+    base = save('base', flaky='passed', broken='passed')
+    cur = save('cur', flaky='failed', broken='failed')
+    # Run again, the flaky charm passes on both sides, so it isn't a regression.
+    base_again = save('base-again', flaky='passed', broken='passed')
+    cur_again = save('cur-again', flaky='passed', broken='failed')
+    fixes = tmp_path / 'fixes.json'
+    fixes.write_text(
+        '{"canonical/broken": [{"url": "https://github.com/canonical/broken/pull/7", '
+        '"state": "OPEN"}]}'
+    )
+
+    rc = _run([
+        'compare',
+        str(base),
+        str(cur),
+        '--format',
+        'markdown',
+        '--title',
+        'Release check',
+        '--recheck',
+        str(base_again),
+        str(cur_again),
+        '--fixes',
+        str(fixes),
+        '--fail-on-regression',
+    ])
+    output = capsys.readouterr().out
+    assert rc == 1
+    assert output.startswith('# Release check\n')
+    assert '| canonical/broken | passed | failed | [canonical/broken#7]' in output
+    assert '## Not repeated when re-run' in output
+    assert '| canonical/flaky | passed | failed | passed | passed |' in output
+
+
+def test_cli_compare_recheck_alone_can_clear_the_gate(tmp_path: pathlib.Path):
+    paths: list[pathlib.Path] = []
+    for name, status in (('a', 'passed'), ('b', 'failed'), ('c', 'passed'), ('d', 'passed')):
+        path = tmp_path / f'{name}.json'
+        results.save([pool.Outcome(repo=pathlib.Path('canonical/foo'), status=status)], path)
+        paths.append(path)
+
+    rc = _run(['compare', str(paths[0]), str(paths[1]), '--recheck', str(paths[2]), str(paths[3])])
+    assert rc == 0
+    rc = _run([
+        'compare',
+        *map(str, paths[:2]),
+        '--recheck',
+        *map(str, paths[2:]),
+        '--fail-on-regression',
+    ])
+    assert rc == 0
+
+
+def test_cli_compare_rejects_a_bad_fixes_file(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+):
+    path = tmp_path / 'a.json'
+    results.save([pool.Outcome(repo=pathlib.Path('canonical/foo'), status='passed')], path)
+    fixes = tmp_path / 'fixes.json'
+    fixes.write_text('[]')
+
+    rc = _run(['compare', str(path), str(path), '--fixes', str(fixes)])
+    assert rc == 2
+    assert 'fixes file must hold a JSON object' in capsys.readouterr().err
+
+
 def test_cli_compare_rejects_bad_schema(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ):
