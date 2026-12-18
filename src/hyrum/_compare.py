@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import re
 import sys
+from collections.abc import Mapping, Sequence
 from typing import TextIO
 
 from hyrum import _ansi, _percent
 from hyrum import _pool as pool
 
 # Version of the `hyrum compare --format json` payload, independent of the
-# results-file schema version.
-JSON_FORMAT_VERSION = 1
+# results-file schema version. 2 moved charms whose dependencies stopped
+# resolving out of `new_failures` into `new_unresolvable`, and added
+# `unrepeatable`.
+JSON_FORMAT_VERSION = 2
 
 # ``runner_error`` and ``patcher_error`` are host problems rather than charm
 # results, so they count as errors but are not "ran": leaving them out of the
@@ -30,6 +34,46 @@ _NON_PASSING: frozenset[str] = frozenset({
 })
 
 
+# A summary that says the charm's dependencies didn't resolve, so its tests
+# never ran. These are the labels `_summary` gives the resolver failures.
+_UNRESOLVABLE_PREFIXES: tuple[str, ...] = ('uv resolve:', 'poetry resolve:')
+
+# What a relock prints when nothing satisfies the patched requirements. A
+# relock that fails is a `patcher_error` (see canonical/hyrum#179), so the
+# text is in the error rather than in a resolver summary.
+_UNRESOLVABLE_RELOCK = ('No solution found', 'version solving failed')
+
+# Noise that differs between two runs of the same failure, and that would
+# otherwise make a charm that fails the same way look changed.
+_DETAIL_NOISE: tuple[tuple[re.Pattern[str], str], ...] = (
+    # uv's progress lines when it fetches a git source, which name the ref and
+    # the commit (canonical/hyrum#253). A truncated summary can end partway
+    # through one, so the bracketed ref, and its closing bracket, are optional.
+    (re.compile(r'\s*(?:Updating|Updated) \S+(?: \([^)\s]*\)?)?'), ''),
+    (re.compile(r'\s*Using CPython \S+(?: interpreter at: \S+)?'), ''),
+    # The random part of a temporary directory, as uv and tempfile name them.
+    (re.compile(r'(?<=/)\.?tmp[A-Za-z0-9_]{6,}(?=/|\b)'), 'tmp*'),
+    (re.compile(r'\s+'), ' '),
+)
+
+
+def normalise_detail(detail: str) -> str:
+    """Return a failure summary with the parts that differ from run to run removed."""
+    for pattern, replacement in _DETAIL_NOISE:
+        detail = pattern.sub(replacement, detail)
+    return detail.strip()
+
+
+def is_unresolvable(outcome: pool.Outcome) -> bool:
+    """Say whether a charm's dependencies didn't resolve, so its tests never ran."""
+    if outcome.status == 'failed':
+        return outcome.summary.startswith(_UNRESOLVABLE_PREFIXES)
+    if outcome.status == 'patcher_error':
+        text = f'{outcome.summary} {outcome.error}'
+        return any(marker in text for marker in _UNRESOLVABLE_RELOCK)
+    return False
+
+
 def _plural(n: int, singular: str, plural: str = '') -> str:
     """Return ``"<n> <word>"`` with *word* agreeing with *n*."""
     return f'{n} {singular}' if n == 1 else f'{n} {plural or singular + "s"}'
@@ -42,6 +86,11 @@ class CompareResult:
     new_failures: list[str]
     resolved: list[str]
     new_errors: list[str]
+    # Passed in the baseline, and the current run couldn't resolve the charm's
+    # dependencies, so its tests never ran. Kept apart from new failures,
+    # because the cause is as often an exact pin elsewhere in the charm's
+    # dependencies as a real break.
+    new_unresolvable: list[str]
     only_in_baseline: list[str]
     only_in_current: list[str]
     common: int
@@ -51,6 +100,14 @@ class CompareResult:
     baseline_ran: int
     current_passed: int
     current_ran: int
+    # Charms that changed between the two runs, but didn't change the same
+    # way when both sides were run again (see `recheck`).
+    unrepeatable: list[str] = dataclasses.field(default_factory=list[str])
+
+    @property
+    def regressions(self) -> list[str]:
+        """Every charm that got worse, whatever the kind of change."""
+        return sorted({*self.new_failures, *self.new_errors, *self.new_unresolvable})
 
     @property
     def disjoint(self) -> bool:
@@ -76,6 +133,7 @@ def diff(baseline: list[pool.Outcome], current: list[pool.Outcome]) -> CompareRe
     new_failures: list[str] = []
     resolved: list[str] = []
     new_errors: list[str] = []
+    new_unresolvable: list[str] = []
 
     for key in sorted(cur_by_key):
         cur = cur_by_key[key]
@@ -88,7 +146,9 @@ def diff(baseline: list[pool.Outcome], current: list[pool.Outcome]) -> CompareRe
         base_status = base.status
         cur_status = cur.status
 
-        if base_status == 'passed' and cur_status == 'failed':
+        if base_status == 'passed' and is_unresolvable(cur):
+            new_unresolvable.append(key)
+        elif base_status == 'passed' and cur_status == 'failed':
             new_failures.append(key)
         elif base_status in _NON_PASSING and cur_status == 'passed':
             # Any broken -> passing transition, not just failed -> passed:
@@ -111,6 +171,7 @@ def diff(baseline: list[pool.Outcome], current: list[pool.Outcome]) -> CompareRe
         new_failures=new_failures,
         resolved=resolved,
         new_errors=new_errors,
+        new_unresolvable=new_unresolvable,
         only_in_baseline=sorted(base_keys - cur_keys),
         only_in_current=sorted(cur_keys - base_keys),
         common=len(base_keys & cur_keys),
@@ -120,6 +181,52 @@ def diff(baseline: list[pool.Outcome], current: list[pool.Outcome]) -> CompareRe
         baseline_ran=base_ran,
         current_passed=cur_passed,
         current_ran=cur_ran,
+    )
+
+
+def _category(result: CompareResult, key: str) -> str | None:
+    """Return which list of *result* a charm is in, or None if it didn't change."""
+    for name in ('new_failures', 'new_unresolvable', 'new_errors', 'resolved'):
+        charms: list[str] = getattr(result, name)
+        if key in charms:
+            return name
+    return None
+
+
+def recheck(
+    result: CompareResult,
+    baseline: Sequence[pool.Outcome],
+    current: Sequence[pool.Outcome],
+) -> CompareResult:
+    """Keep only the changes that a second run of both sides repeats.
+
+    *baseline* and *current* are a second run of each side, usually of only the
+    charms that changed the first time, and ideally both on the same machine.
+    A charm whose change the second runs don't repeat moves to
+    `unrepeatable`: a flaky test, or one that depends on the machine it ran
+    on (canonical/hyrum#261), rather than anything the change did. A charm
+    that wasn't run again keeps its first result.
+
+    The pass rates are still those of the first runs, which ran every charm.
+    """
+    again = diff(list(baseline), list(current))
+    rerun = {str(o.repo) for o in baseline} & {str(o.repo) for o in current}
+    unrepeatable = [
+        key
+        for key in sorted({*result.regressions, *result.resolved} & rerun)
+        if _category(result, key) != _category(again, key)
+    ]
+
+    def keep(charms: list[str]) -> list[str]:
+        return [charm for charm in charms if charm not in unrepeatable]
+
+    return dataclasses.replace(
+        result,
+        new_failures=keep(result.new_failures),
+        resolved=keep(result.resolved),
+        new_errors=keep(result.new_errors),
+        new_unresolvable=keep(result.new_unresolvable),
+        unrepeatable=unrepeatable,
     )
 
 
@@ -140,6 +247,8 @@ def _section(file: TextIO, title: str, charms: list[str], tint_code: str, use_co
 # the other — `--format markdown` is redirected into PR comments, where a lost
 # warning reads as "nothing changed".
 _DISJOINT_WARNING = 'the two runs have no charms in common — this comparison is meaningless.'
+_UNRESOLVABLE_HEADING = "Dependencies don't resolve"
+_UNREPEATABLE_HEADING = 'Not repeated when re-run'
 
 
 def _drift_sentence(result: CompareResult) -> str:
@@ -186,13 +295,15 @@ def render(result: CompareResult, *, file: TextIO | None = None) -> None:
     )
 
     _section(out, 'New failures', result.new_failures, _ansi.RED, use_color)
+    _section(out, _UNRESOLVABLE_HEADING, result.new_unresolvable, _ansi.RED, use_color)
     _section(out, 'Resolved', result.resolved, _ansi.GREEN, use_color)
     _section(out, 'New errors', result.new_errors, _ansi.BRIGHT_RED, use_color)
+    _section(out, _UNREPEATABLE_HEADING, result.unrepeatable, '', use_color)
 
     if result.disjoint:
         red = _ansi.BRIGHT_RED if use_color else ''
         print(f'{red}Warning: {_DISJOINT_WARNING}{reset}', file=out)
-    elif not result.new_failures and not result.resolved and not result.new_errors:
+    elif not result.regressions and not result.resolved:
         print(f'{green}No changes between runs.{reset}', file=out)
 
     if result.only_in_baseline or result.only_in_current:
@@ -228,8 +339,87 @@ def _cell(outcome: pool.Outcome | None) -> str:
         return f'skipped ({outcome.skip_reason})' if outcome.skip_reason else 'skipped'
     if outcome.status == 'no_target':
         return 'no target'
-    detail = outcome.summary or outcome.error or ''
+    detail = normalise_detail(outcome.summary or outcome.error or '')
     return f'{outcome.status}: {detail}' if detail else outcome.status
+
+
+@dataclasses.dataclass(frozen=True)
+class Fix:
+    """A pull request in a charm's repository that may fix its failure."""
+
+    url: str
+    state: str = ''
+
+    @property
+    def label(self) -> str:
+        """`owner/repo#N`, from a pull request URL, or the URL if it isn't one."""
+        match = re.search(r'github\.com/([^/]+/[^/]+)/pull/(\d+)', self.url)
+        return f'{match[1]}#{match[2]}' if match else self.url
+
+
+def load_fixes(data: object) -> dict[str, list[Fix]]:
+    """Read the `--fixes` mapping of charm to pull requests.
+
+    The JSON is an object from charm key (as in the comparison) to a list of
+    pull requests, each an object with a `url` and, optionally, a `state`.
+    """
+    if not isinstance(data, dict):
+        raise ValueError('the fixes file must hold a JSON object')
+    fixes: dict[str, list[Fix]] = {}
+    for key, entries in data.items():
+        if not isinstance(key, str) or not isinstance(entries, list):
+            raise ValueError('each charm in the fixes file must map to a list')
+        found: list[Fix] = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get('url'), str):
+                raise ValueError(f'each fix for {key} must be an object with a url')
+            state = entry.get('state', '')
+            found.append(Fix(url=entry['url'], state=state if isinstance(state, str) else ''))
+        fixes[key] = found
+    return fixes
+
+
+def _fix_cell(fixes: Sequence[Fix]) -> str:
+    return ', '.join(
+        f'[{fix.label}]({fix.url})' + (f' ({fix.state.lower()})' if fix.state else '')
+        for fix in fixes
+    )
+
+
+def _table(
+    out: TextIO,
+    keys: Sequence[str],
+    columns: Sequence[tuple[str, Mapping[str, pool.Outcome]]],
+    fixes: Mapping[str, Sequence[Fix]] | None = None,
+) -> None:
+    """Print a table with a row per charm and a column per run."""
+    headings = ['Charm', *(name for name, _ in columns)]
+    if fixes is not None:
+        headings.append('Pull requests')
+    print('| ' + ' | '.join(headings) + ' |', file=out)
+    print('|' + ' --- |' * len(headings), file=out)
+    for key in keys:
+        cells = [_short(key), *(_cell(outcomes.get(key)) for _, outcomes in columns)]
+        if fixes is not None:
+            cells.append(_fix_cell(fixes.get(key, ())))
+        print('| ' + ' | '.join(_md_escape(cell) for cell in cells) + ' |', file=out)
+    print(file=out)
+
+
+# Each section of the Markdown, in the order they are printed: its heading,
+# the list it comes from, and a sentence saying what it means, if it needs one.
+_MARKDOWN_SECTIONS: tuple[tuple[str, str, str], ...] = (
+    ('New failures', 'new_failures', ''),
+    (
+        _UNRESOLVABLE_HEADING,
+        'new_unresolvable',
+        "These passed in the baseline, but their dependencies didn't resolve in the current "
+        "run, so their tests didn't run. That's a break if the charm allows the new version, "
+        'and noise if a dependency pins an exact version of the patched package.',
+    ),
+    ('New errors', 'new_errors', ''),
+    ('Resolved', 'resolved', ''),
+)
 
 
 def render_markdown(
@@ -239,21 +429,22 @@ def render_markdown(
     *,
     file: TextIO | None = None,
     title: str = 'hyrum run comparison',
+    rechecked: tuple[list[pool.Outcome], list[pool.Outcome]] | None = None,
+    fixes: Mapping[str, Sequence[Fix]] | None = None,
 ) -> None:
-    """Print a markdown table comparing the two runs, one row per non-passing charm."""
+    """Print the comparison as Markdown, with a table for each kind of change.
+
+    The charms that fail the same way in both runs say nothing about what
+    changed, so they are folded away at the end, with one column, since the
+    two runs agree. *rechecked* is the second run of each side that
+    `recheck` was given, for the table of changes that didn't repeat.
+    *fixes* adds a column of pull requests to the tables of charms that got
+    worse.
+    """
     out: TextIO = file if file is not None else sys.stdout
     base_by_key = {str(o.repo): o for o in baseline}
     cur_by_key = {str(o.repo): o for o in current}
-    keys = sorted(set(base_by_key) | set(cur_by_key))
-
-    def is_interesting(key: str) -> bool:
-        b = base_by_key.get(key)
-        c = cur_by_key.get(key)
-        return (b is not None and b.status in _NON_PASSING) or (
-            c is not None and c.status in _NON_PASSING
-        )
-
-    rows = sorted((k for k in keys if is_interesting(k)), key=_short)
+    runs = [('Baseline', base_by_key), ('Current', cur_by_key)]
 
     print(f'# {title}', file=out)
     print(file=out)
@@ -263,8 +454,9 @@ def render_markdown(
         f'Current pass rate: **{_fmt_pct(result.current_pass_rate)}** '
         f'({result.current_passed}/{result.current_ran}). '
         f'{_plural(len(result.new_failures), "new failure")}, '
-        f'{len(result.resolved)} resolved, '
-        f'{_plural(len(result.new_errors), "new error")}.',
+        f"{len(result.new_unresolvable)} that don't resolve, "
+        f'{_plural(len(result.new_errors), "new error")}, '
+        f'{len(result.resolved)} resolved.',
         file=out,
     )
     print(file=out)
@@ -276,35 +468,75 @@ def render_markdown(
         print(f'> **Note:** {_drift_sentence(result)}', file=out)
         print(file=out)
 
-    for heading, charms in (
-        ('New failures', result.new_failures),
-        ('Resolved', result.resolved),
-        ('New errors', result.new_errors),
-    ):
+    shown: set[str] = set()
+    for heading, attribute, explanation in _MARKDOWN_SECTIONS:
+        charms: list[str] = getattr(result, attribute)
         if not charms:
             continue
         print(f'## {heading}', file=out)
         print(file=out)
-        for charm in charms:
-            print(f'- {_md_escape(_short(charm))}', file=out)
-        print(file=out)
+        if explanation:
+            print(explanation, file=out)
+            print(file=out)
+        worse = attribute != 'resolved'
+        _table(out, sorted(charms, key=_short), runs, fixes if worse else None)
+        shown.update(charms)
 
-    if not rows:
+    if result.unrepeatable:
+        print(f'## {_UNREPEATABLE_HEADING}', file=out)
+        print(file=out)
+        print(
+            'These changed between the two runs, but not the same way when both sides were '
+            'run again, so the change is more likely a flaky test or a difference between '
+            'machines than anything in the current run.',
+            file=out,
+        )
+        print(file=out)
+        columns = list(runs)
+        if rechecked is not None:
+            columns += [
+                ('Baseline again', {str(o.repo): o for o in rechecked[0]}),
+                ('Current again', {str(o.repo): o for o in rechecked[1]}),
+            ]
+        _table(out, sorted(result.unrepeatable, key=_short), columns)
+        shown.update(result.unrepeatable)
+
+    keys = sorted(set(base_by_key) | set(cur_by_key), key=_short)
+    failing = [
+        key
+        for key in keys
+        if key not in shown
+        and any(
+            o is not None and o.status in _NON_PASSING
+            for o in (base_by_key.get(key), cur_by_key.get(key))
+        )
+    ]
+    same = [
+        key
+        for key in failing
+        if key in base_by_key
+        and key in cur_by_key
+        and _cell(base_by_key[key]) == _cell(cur_by_key[key])
+    ]
+    other = [key for key in failing if key not in same]
+
+    if other:
+        print('## Other changes', file=out)
+        print(file=out)
+        print('These failed in at least one run, and the failure changed.', file=out)
+        print(file=out)
+        _table(out, other, runs)
+
+    if not shown and not other and not same:
         print('_No non-passing charms in either run._', file=out)
         return
 
-    print('| Charm | Baseline | Current |', file=out)
-    print('| --- | --- | --- |', file=out)
-    for key in rows:
-        b = base_by_key.get(key)
-        c = cur_by_key.get(key)
-        baseline_cell = _cell(b)
-        current_cell = (
-            'same' if b is not None and c is not None and baseline_cell == _cell(c) else _cell(c)
-        )
+    if same:
         print(
-            f'| {_md_escape(_short(key))} '
-            f'| {_md_escape(baseline_cell)} '
-            f'| {_md_escape(current_cell)} |',
+            f'<details><summary>{_plural(len(same), "charm")} that fail the same way in both runs'
+            '</summary>',
             file=out,
         )
+        print(file=out)
+        _table(out, same, [('Both runs', cur_by_key)])
+        print('</details>', file=out)
