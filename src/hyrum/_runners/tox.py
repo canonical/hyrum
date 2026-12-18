@@ -13,9 +13,15 @@ from hyrum._runners import base
 
 logger = logging.getLogger(__name__)
 
-# `tox -e <env>` returns this when the requested environment does not exist
-# in the charm's tox.ini. We treat it as a skip, not a failure.
-_TOX_NO_ENV_RETURNCODE = 254
+# tox exits with this for every error that it reports itself, as a
+# ``HandledError``, before it runs the environment. One of those is that the
+# charm's tox.ini doesn't have the requested environment, which we treat as a
+# skip rather than a failure. Others, such as a runner whose plugin isn't
+# installed, mean the charm was never tested. A charm's own command can exit with
+# 254 as well, so only the output tells these apart.
+_TOX_HANDLED_ERROR_RETURNCODE = 254
+_TOX_HANDLED_ERROR = b'HandledError|'
+_TOX_NO_ENV = b'HandledError| provided environments not found'
 
 
 class ToxRunner:
@@ -50,7 +56,7 @@ class ToxRunner:
                 # Same pipe for both streams so the captured transcript keeps
                 # the order tox and its subprocesses actually wrote in.
                 stderr=asyncio.subprocess.STDOUT,
-                env=base.subprocess_env(),
+                env=base.subprocess_env(repo),
                 # Its own process group, so a timeout or Ctrl-C can kill what it
                 # spawns as well -- see hyrum._process.
                 start_new_session=True,
@@ -71,11 +77,14 @@ class ToxRunner:
             )
 
         duration = time.monotonic() - started
+        output = base.strip_ansi(output)
         rc = proc.returncode
         if rc == 0:
             status = base.RunStatus.PASSED
-        elif rc == _TOX_NO_ENV_RETURNCODE:
+        elif rc == _TOX_HANDLED_ERROR_RETURNCODE and _TOX_NO_ENV in output:
             status = base.RunStatus.NO_TARGET
+        elif rc == _TOX_HANDLED_ERROR_RETURNCODE and _TOX_HANDLED_ERROR in output:
+            status = base.RunStatus.RUNNER_ERROR
         else:
             status = base.RunStatus.FAILED
         return base.RunResult(
@@ -85,5 +94,5 @@ class ToxRunner:
             status=status,
             returncode=rc,
             duration_s=duration,
-            output=base.strip_ansi(output),
+            output=output,
         )
