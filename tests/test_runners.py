@@ -188,10 +188,32 @@ async def test_tox_runner_strips_ansi_with_intermediate_bytes(
     assert result.output == b'beforeafter\n'
 
 
-async def test_tox_runner_no_target_when_rc_254(tmp_path: pathlib.Path, spawner: SpawnerFactory):
-    spawner(FakeProc(returncode=254))
+# What tox writes when it's asked for an environment that tox.ini doesn't have.
+_TOX_NO_ENV = b'ROOT: HandledError| provided environments not found in configuration file:\nunit\n'
+
+
+@pytest.mark.parametrize(
+    'output, status',
+    [
+        (_TOX_NO_ENV, runners.RunStatus.NO_TARGET),
+        # tox colours its log prefix on a terminal, or with FORCE_COLOR set.
+        (b'\x1b[31m' + _TOX_NO_ENV + b'\x1b[0m', runners.RunStatus.NO_TARGET),
+        (
+            b"ROOT: HandledError| runner 'bogus' for environment 'unit' is not available "
+            b'(plugin may not be installed)\n',
+            runners.RunStatus.RUNNER_ERROR,
+        ),
+        # The charm's own command can exit with 254 too.
+        (b'unit: exit 254 (0.02 seconds) /charm> pytest\n', runners.RunStatus.FAILED),
+    ],
+)
+async def test_tox_runner_reads_the_output_when_rc_254(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, output: bytes, status: runners.RunStatus
+):
+    spawner(FakeProc(returncode=254, stderr=output))
     result = await runners.ToxRunner().run(tmp_path, 'unit')
-    assert result.status is runners.RunStatus.NO_TARGET
+    assert result.status is status
+    assert result.returncode == 254
 
 
 async def test_tox_runner_timeout_kills_process(tmp_path: pathlib.Path, spawner: SpawnerFactory):
@@ -503,7 +525,7 @@ async def test_auto_falls_back_to_make_when_tox_lacks_target(
     (tmp_path / 'Makefile').write_text('unit:\n\ttrue\n')
     # tox -e unit returns 254 (no env); make probe + real both succeed.
     spawner(
-        FakeProc(returncode=254),  # tox attempt
+        FakeProc(returncode=254, stderr=_TOX_NO_ENV),  # tox attempt
         FakeProc(returncode=0),  # make probe
         FakeProc(returncode=0),  # make real
     )

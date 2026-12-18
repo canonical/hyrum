@@ -68,7 +68,7 @@ class RunStatus(enum.StrEnum):
     FAILED = 'failed'
     NO_TARGET = 'no_target'  # tox env or make target does not exist
     TIMEOUT = 'timeout'
-    RUNNER_ERROR = 'runner_error'  # the runner itself could not be launched
+    RUNNER_ERROR = 'runner_error'  # could not be launched, or stopped before the target
 
 
 @dataclasses.dataclass(frozen=True)

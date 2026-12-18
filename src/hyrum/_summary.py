@@ -30,6 +30,10 @@ _PYTEST_SUMMARY_RE = re.compile(
     re.VERBOSE,
 )
 
+# An error that tox reports itself, for example
+# "ROOT: HandledError| runner 'bogus' for environment 'unit' is not available".
+_TOX_HANDLED_ERROR_RE = re.compile(rb'\bHandledError\| *(.+)')
+
 # Pytest's "no tests collected" / "no tests ran" line.
 _NO_TESTS_RE = re.compile(
     rb"""
@@ -318,9 +322,12 @@ def from_run_output(
 
     combined = _runners_base.strip_ansi(output)
     if status == 'runner_error':
-        # The runner never started, so there is no real output to mine — the
-        # captured buffer carries the launch error the runner recorded for us.
-        detail = combined.decode('utf-8', 'replace').strip()
+        # The target never started, so there are no test results to mine. The
+        # buffer has the launch error that the runner recorded for us, or tox's
+        # own error, which can follow several lines about provisioning.
+        tox_errors = _TOX_HANDLED_ERROR_RE.findall(combined)
+        error = tox_errors[-1] if tox_errors else combined
+        detail = error.decode('utf-8', 'replace').strip()
         return truncate(detail or 'runner could not be launched')
 
     counts_result = _pytest_counts(combined)

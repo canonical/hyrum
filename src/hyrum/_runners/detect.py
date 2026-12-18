@@ -68,10 +68,10 @@ class AutoRunner:
                 launch_failed = launch_failed or last_result
             elif last_result.status is not base.RunStatus.NO_TARGET:
                 return last_result
-        # Nothing actually ran: every runner reported ``no_target`` or failed to
-        # launch, so ``last_result`` is whichever of those the final runner gave.
-        # Report the first launch failure ahead of it: "make is not installed" is
-        # more actionable than "no such target".
+        # Nothing actually ran: every runner reported ``no_target``, failed to
+        # launch, or stopped before the target, so ``last_result`` is whichever of
+        # those the final runner gave. Report the first launch failure ahead of it:
+        # "make is not installed" is more actionable than "no such target".
         assert last_result is not None
         return launch_failed or last_result
 
