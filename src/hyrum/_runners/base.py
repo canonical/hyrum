@@ -40,6 +40,15 @@ from typing import Protocol, runtime_checkable
 # patched run that follows. tox before 4.64 has no such setting and ignores it.
 _TOX_NO_VENV_REDIRECT = 'tox.venv_redirect=false'
 
+# Many charms set a tox-uv runner without listing tox-uv in ``requires``, and
+# tox exits without running anything if the plugin is missing. Installing tox-uv
+# next to tox would fix those charms and break others: it makes uv the default
+# runner, and a uv venv has no pip for a charm's ``install_command`` to use. So
+# only the charms that ask for a uv runner get it, in the environment that tox
+# provisions for ``requires``.
+_TOX_REQUIRES_TOX_UV = 'tox.requires+=tox-uv'
+_TOX_UV_RUNNER_RE = re.compile(r'^\s*runner\s*=\s*uv-venv', re.MULTILINE)
+
 # Matches ANSI CSI escape sequences (the `ESC[…<final>` family pytest and
 # friends emit for colour). tox sets PY_COLORS=1 for its subprocesses and
 # charms hard-code the same in their tox.ini, so we can't reliably disable
@@ -126,15 +135,29 @@ def launch_failure(
     )
 
 
-def subprocess_env() -> dict[str, str]:
-    """Return hyrum's environment, with tox told not to write into the checkout.
+def subprocess_env(repo: pathlib.Path) -> dict[str, str]:
+    """Return hyrum's environment, with the tox overrides that ``repo`` needs.
 
-    Used for make as well as tox, since some charms' Makefiles call tox.
+    Tox is told not to write into the checkout, and to provision tox-uv if the
+    charm uses one of its runners. Used for make as well as tox, since some
+    charms' Makefiles call tox.
     """
     env = dict(os.environ)
     overrides = [o.strip() for o in env.get('TOX_OVERRIDE', '').split(';') if o.strip()]
-    env['TOX_OVERRIDE'] = ';'.join([*overrides, _TOX_NO_VENV_REDIRECT])
+    overrides.append(_TOX_NO_VENV_REDIRECT)
+    if _uses_tox_uv_runner(repo):
+        overrides.append(_TOX_REQUIRES_TOX_UV)
+    env['TOX_OVERRIDE'] = ';'.join(overrides)
     return env
+
+
+def _uses_tox_uv_runner(repo: pathlib.Path) -> bool:
+    """Return True if any environment in the charm's ``tox.ini`` sets a tox-uv runner."""
+    try:
+        tox_ini = (repo / 'tox.ini').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return False
+    return _TOX_UV_RUNNER_RE.search(tox_ini) is not None
 
 
 def split_executable(executable: str | Sequence[str]) -> list[str]:

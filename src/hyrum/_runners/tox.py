@@ -50,7 +50,7 @@ class ToxRunner:
                 # Same pipe for both streams so the captured transcript keeps
                 # the order tox and its subprocesses actually wrote in.
                 stderr=asyncio.subprocess.STDOUT,
-                env=base.subprocess_env(),
+                env=base.subprocess_env(repo),
                 # Its own process group, so a timeout or Ctrl-C can kill what it
                 # spawns as well -- see hyrum._process.
                 start_new_session=True,

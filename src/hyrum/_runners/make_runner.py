@@ -81,7 +81,7 @@ class MakeRunner:
                 # Same pipe for both streams so the captured transcript keeps
                 # the order make and its recipes actually wrote in.
                 stderr=asyncio.subprocess.STDOUT,
-                env=base.subprocess_env(),
+                env=base.subprocess_env(repo),
                 # Its own process group, so a timeout or Ctrl-C can kill what it
                 # spawns as well -- see hyrum._process.
                 start_new_session=True,
@@ -131,7 +131,7 @@ class MakeRunner:
                 stderr=asyncio.subprocess.PIPE,
                 # make still runs ``+`` recipe lines under -n and -q, so a
                 # ``+tox`` recipe would run here too.
-                env=base.subprocess_env(),
+                env=base.subprocess_env(repo),
                 # Its own process group, so a timeout or Ctrl-C can kill what it
                 # spawns as well -- see hyrum._process.
                 start_new_session=True,

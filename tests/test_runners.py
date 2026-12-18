@@ -281,6 +281,53 @@ async def test_tox_runner_keeps_existing_tox_overrides(
     ]
 
 
+@pytest.mark.parametrize(
+    'tox_ini',
+    [
+        '[testenv]\nrunner = uv-venv-runner\n',
+        '[testenv:unit]\nrunner=uv-venv-lock-runner\n',
+        '[testenv]\nrunner =\n    uv-venv-runner\n',
+    ],
+)
+async def test_tox_runner_adds_tox_uv_for_a_uv_runner(
+    tmp_path: pathlib.Path,
+    spawner: SpawnerFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tox_ini: str,
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    (tmp_path / 'tox.ini').write_text(tox_ini)
+    fake = spawner(FakeProc(returncode=0))
+    await runners.ToxRunner().run(tmp_path, 'unit')
+    assert _tox_overrides(fake.kwargs[0]) == [
+        'tox.venv_redirect=false',
+        'tox.requires+=tox-uv',
+    ]
+
+
+@pytest.mark.parametrize(
+    'tox_ini',
+    [
+        '[testenv]\ninstall_command = pip install {opts} {packages}\n',
+        '[testenv]\n# runner = uv-venv-runner\n',
+        '[testenv]\nrunner = virtualenv\n',
+        # Not UTF-8, so it can't be decoded strictly.
+        b'[testenv]\ndescription = \xe9\n',
+    ],
+)
+async def test_tox_runner_leaves_other_charms_without_tox_uv(
+    tmp_path: pathlib.Path,
+    spawner: SpawnerFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tox_ini: str | bytes,
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    (tmp_path / 'tox.ini').write_bytes(tox_ini if isinstance(tox_ini, bytes) else tox_ini.encode())
+    fake = spawner(FakeProc(returncode=0))
+    await runners.ToxRunner().run(tmp_path, 'unit')
+    assert _tox_overrides(fake.kwargs[0]) == ['tox.venv_redirect=false']
+
+
 # ---- MakeRunner --------------------------------------------------------------
 
 
@@ -308,6 +355,17 @@ async def test_make_runner_tells_a_nested_tox_not_to_write_a_venv_redirect(
     fake = spawner(FakeProc(returncode=0), FakeProc(returncode=0))
     await runners.MakeRunner().run(tmp_path, 'unit')
     assert _tox_overrides(fake.kwargs[1]) == ['tox.venv_redirect=false']
+
+
+async def test_make_runner_adds_tox_uv_for_a_nested_tox(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    (tmp_path / 'tox.ini').write_text('[testenv]\nrunner = uv-venv-runner\n')
+    fake = spawner(FakeProc(returncode=0), FakeProc(returncode=0))
+    await runners.MakeRunner().run(tmp_path, 'unit')
+    for kwargs in fake.kwargs[:2]:
+        assert 'tox.requires+=tox-uv' in _tox_overrides(kwargs)
 
 
 async def test_make_runner_no_target_via_probe(tmp_path: pathlib.Path, spawner: SpawnerFactory):

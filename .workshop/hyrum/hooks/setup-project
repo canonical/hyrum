@@ -19,7 +19,5 @@ uv sync --all-groups
 # /opt/hyrum rather than ~/.local/bin because the check user runs them too.
 export UV_TOOL_DIR=/opt/hyrum/tools
 export UV_TOOL_BIN_DIR=/opt/hyrum/bin
-# Many charms set a tox-uv runner in tox.ini without listing tox-uv in
-# `requires`, so tox needs the plugin alongside it.
-uv tool install tox --with tox-uv
+uv tool install tox
 uv tool install poetry
