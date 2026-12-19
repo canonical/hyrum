@@ -1745,6 +1745,39 @@ def _describe_run(label: str, path: pathlib.Path, meta: _results.RunMeta) -> str
     return f'{prefix} — {summary}' if summary else prefix
 
 
+def _warn(message: str) -> None:
+    print(f'hyrum: warning: {message}', file=sys.stderr)
+
+
+def _warn_about_recheck(
+    first: Sequence[_results.RunResults],
+    second: Sequence[_results.RunResults],
+    changed: Sequence[str],
+) -> None:
+    """Warn if the `--recheck` files don't look like a second run of each side.
+
+    Files given in the wrong order make every real change look like one that
+    didn't repeat, so a gate would pass.
+    """
+    for label, one, two in zip(('baseline', 'current'), first, second, strict=True):
+        for field in ('target', 'patcher'):
+            before, after = getattr(one.meta, field), getattr(two.meta, field)
+            # Files from older versions of hyrum don't have these.
+            if before and after and before != after:
+                name = 'patch' if field == 'patcher' else field
+                _warn(
+                    f'the second {label} run has a different {name}: '
+                    f'the first had {before!r}, the second had {after!r}'
+                )
+    rerun = _compare.rerun_charms(second[0].outcomes, second[1].outcomes)
+    missing = [charm for charm in changed if charm not in rerun]
+    if missing:
+        _warn(
+            'these charms changed but were not run again on both sides, so they keep '
+            f'their first result: {", ".join(missing)}'
+        )
+
+
 def _run_compare(args: argparse.Namespace) -> int:
     try:
         baseline = _results.load(args.baseline)
@@ -1766,14 +1799,13 @@ def _run_compare(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
 
+    again: tuple[_results.RunResults, _results.RunResults] | None = None
     rechecked: tuple[list[pool.Outcome], list[pool.Outcome]] | None = None
     fixes: dict[str, list[_compare.Fix]] | None = None
     try:
         if args.recheck is not None:
-            rechecked = (
-                _results.load(args.recheck[0]).outcomes,
-                _results.load(args.recheck[1]).outcomes,
-            )
+            again = (_results.load(args.recheck[0]), _results.load(args.recheck[1]))
+            rechecked = (again[0].outcomes, again[1].outcomes)
         if args.fixes is not None:
             fixes = _compare.load_fixes(json.loads(args.fixes.read_text()))
     except (OSError, ValueError) as exc:
@@ -1781,8 +1813,16 @@ def _run_compare(args: argparse.Namespace) -> int:
         return 2
 
     result = _compare.diff(baseline.outcomes, current.outcomes)
-    if rechecked is not None:
+    if again is not None and rechecked is not None:
+        _warn_about_recheck(
+            (baseline, current), again, sorted({*result.regressions, *result.resolved})
+        )
         result = _compare.recheck(result, *rechecked)
+    if fixes is not None:
+        known = {str(o.repo) for o in (*baseline.outcomes, *current.outcomes)}
+        unknown = sorted(set(fixes) - known)
+        if unknown:
+            _warn(f'the fixes file has charms that are in neither run: {", ".join(unknown)}')
     if result.disjoint:
         print(
             'hyrum: warning: the two runs have no charms in common — were they '

@@ -1056,6 +1056,85 @@ def test_cli_compare_recheck_alone_can_clear_the_gate(tmp_path: pathlib.Path):
     assert rc == 0
 
 
+def _save_runs(
+    tmp_path: pathlib.Path, *runs: tuple[str, str, str], charm: str = 'canonical/foo'
+) -> list[str]:
+    """Save a run of one charm for each status, target and patch."""
+    paths: list[str] = []
+    for index, (status, target, patcher) in enumerate(runs):
+        path = tmp_path / f'{index}.json'
+        outcome = pool.Outcome(repo=pathlib.Path(charm), status=status)
+        results.save([outcome], path, target=target, patcher=patcher)
+        paths.append(str(path))
+    return paths
+
+
+def test_cli_compare_warns_about_recheck_files_in_the_wrong_order(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+):
+    old, new = ('passed', 'unit', 'ops @ x@1'), ('failed', 'unit', 'ops @ x@2')
+    paths = _save_runs(tmp_path, old, new, new, old)
+    assert _run(['compare', *paths[:2], '--recheck', *paths[2:]]) == 0
+    err = capsys.readouterr().err
+    assert (
+        "the second baseline run has a different patch: the first had 'ops @ x@1', "
+        "the second had 'ops @ x@2'" in err
+    )
+    assert 'the second current run has a different patch' in err
+
+
+def test_cli_compare_warns_about_a_recheck_of_another_target(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+):
+    paths = _save_runs(
+        tmp_path,
+        ('passed', 'unit', 'a'),
+        ('failed', 'unit', 'b'),
+        ('passed', 'lint', 'a'),
+        ('failed', 'lint', 'b'),
+    )
+    assert _run(['compare', *paths[:2], '--recheck', *paths[2:]]) == 0
+    err = capsys.readouterr().err
+    assert 'the second baseline run has a different target' in err
+    assert 'the second current run has a different target' in err
+
+
+def test_cli_compare_warns_about_changed_charms_that_were_not_run_again(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+):
+    paths = _save_runs(
+        tmp_path, *((status, '', '') for status in ('passed', 'failed', 'passed', 'skipped'))
+    )
+    command = ['compare', *paths[:2], '--recheck', *paths[2:], '--fail-on-regression']
+    assert _run(command) == 1
+    err = capsys.readouterr().err
+    assert (
+        'were not run again on both sides, so they keep their first result: canonical/foo' in err
+    )
+
+
+def test_cli_compare_does_not_warn_about_a_matching_recheck(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+):
+    # The last two have no metadata, like files from older versions of hyrum.
+    old, new = ('passed', 'unit', 'a'), ('failed', 'unit', 'b')
+    paths = _save_runs(tmp_path, old, new, old, new, ('passed', '', ''), ('failed', '', ''))
+    for again in (paths[2:4], paths[4:]):
+        assert _run(['compare', *paths[:2], '--recheck', *again]) == 0
+        assert 'warning' not in capsys.readouterr().err
+
+
+def test_cli_compare_warns_about_fixes_for_an_unknown_charm(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+):
+    paths = _save_runs(tmp_path, ('passed', '', ''), ('failed', '', ''))
+    fixes = tmp_path / 'fixes.json'
+    fixes.write_text('{"canonical/foo": [{"url": "u"}], "canonical/typo": [{"url": "u"}]}')
+    assert _run(['compare', *paths, '--fixes', str(fixes)]) == 0
+    err = capsys.readouterr().err
+    assert 'the fixes file has charms that are in neither run: canonical/typo\n' in err
+
+
 def test_cli_compare_rejects_a_bad_fixes_file(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ):

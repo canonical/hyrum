@@ -196,6 +196,13 @@ def diff(baseline: list[pool.Outcome], current: list[pool.Outcome]) -> CompareRe
     )
 
 
+def rerun_charms(baseline: Sequence[pool.Outcome], current: Sequence[pool.Outcome]) -> set[str]:
+    """Return the charms that a second run of both sides ran again on each side."""
+    return {str(o.repo) for o in baseline if o.status != 'skipped'} & {
+        str(o.repo) for o in current if o.status != 'skipped'
+    }
+
+
 def recheck(
     result: CompareResult,
     baseline: Sequence[pool.Outcome],
@@ -217,9 +224,7 @@ def recheck(
     The pass rates are still those of the first runs, which ran every charm.
     """
     again = diff(list(baseline), list(current))
-    rerun = {str(o.repo) for o in baseline if o.status != 'skipped'} & {
-        str(o.repo) for o in current if o.status != 'skipped'
-    }
+    rerun = rerun_charms(baseline, current)
     repeated = {
         *(set(result.regressions) & set(again.regressions)),
         *(set(result.resolved) & set(again.resolved)),

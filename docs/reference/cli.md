@@ -229,11 +229,11 @@ Charms are matched by their path relative to the charms directory, so two runs f
 : Default: `--no-fail-on-regression`
 
 `--recheck BASELINE CURRENT`
-: Results files from running both sides again, usually for only the charms that changed, and ideally on the same machine. A charm that got worse or better, but didn't do the same in the second runs, is reported as not repeated, rather than as a failure or a fix. A charm that is missing from either of the second runs, or was skipped in it, keeps its first result. The pass rates are still those of `BASELINE` and `CURRENT`.
+: Results files from running both sides again, usually for only the charms that changed, and ideally on the same machine. A charm that got worse or better, but didn't do the same in the second runs, is reported as not repeated, rather than as a failure or a fix. A charm that is missing from either of the second runs, or was skipped in it, keeps its first result, and hyrum prints a warning to stderr that names it. Hyrum also warns if a second run has a different target or patch from the first, which can mean that the two files are in the wrong order. The pass rates are still those of `BASELINE` and `CURRENT`.
 : Default: (not set)
 
 `--fixes PATH`
-: A JSON object from charm (as in the comparison) to a list of pull requests that may fix it, each an object with a `url` and, optionally, a `state`. With `--format markdown`, the tables of charms that got worse get a column linking them.
+: A JSON object from charm (as in the comparison) to a list of pull requests that may fix it, each an object with a `url` and, optionally, a `state`. With `--format markdown`, the tables of charms that got worse get a column linking them. If a charm is in neither run, hyrum prints a warning to stderr.
 : Default: (not set)
 
 `--title TEXT`
