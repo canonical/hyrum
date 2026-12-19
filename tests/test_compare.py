@@ -384,6 +384,37 @@ def test_normalise_detail_hides_temporary_directory_names():
     assert '/builds-v0/tmp*/bin/python' in _compare.normalise_detail(first)
 
 
+@pytest.mark.parametrize(
+    'detail',
+    [
+        'AssertionError: Updated unit-data',
+        'ValueError: Updating config (attempt 2) failed',
+        'RuntimeError: Using CPython 3.12 is required',
+        'FileNotFoundError: /srv/tmpl_config/x',
+        'FileNotFoundError: /tmp/tmpl_configs/x',
+    ],
+)
+def test_normalise_detail_keeps_text_that_only_resembles_noise(detail: str):
+    assert _compare.normalise_detail(detail) == detail
+
+
+def test_normalise_detail_hides_tempfile_directory_names():
+    assert _compare.normalise_detail('Error: /tmp/tmpab1_d2xy/x') == 'Error: /tmp/tmp*/x'
+
+
+def test_markdown_render_does_not_fold_different_failures():
+    base = [_o('alpha', 'failed', summary='AssertionError: Updated unit-data')]
+    cur = [_o('alpha', 'failed', summary='AssertionError: Updated app-data')]
+    buf = io.StringIO()
+    _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
+    output = buf.getvalue()
+    assert (
+        '| failed: AssertionError: Updated unit-data | failed: AssertionError: Updated app-data |'
+        in output
+    )
+    assert '<details>' not in output
+
+
 def test_markdown_render_folds_failures_that_differ_only_in_noise():
     base = [_o('alpha', 'failed', summary='Error: /tmp/.tmpAbCdEf/x failed')]
     cur = [_o('alpha', 'failed', summary='Error: /tmp/.tmpZyXwVu/x failed')]
@@ -392,6 +423,8 @@ def test_markdown_render_folds_failures_that_differ_only_in_noise():
     output = buf.getvalue()
     assert '## Other changes' not in output
     assert '1 charm that fail' in output
+    # The text itself is as it was in the current run.
+    assert '| failed: Error: /tmp/.tmpZyXwVu/x failed |' in output
 
 
 def test_markdown_render_lists_other_changes_to_failures():

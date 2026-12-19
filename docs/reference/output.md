@@ -236,7 +236,7 @@ Baseline pass rate: **67.0%** (2/3). Current pass rate: **67.0%** (2/3). 1 new f
 | canonical/hardware-observer-operator | failed: 3 failed, 102 passed | passed |
 ```
 
-A cell reads `_absent_` when the charm is missing from that run. Before two failures are compared, the parts that differ from run to run without meaning anything are removed: the names of temporary directories, and uv's progress lines when it fetches a git source.
+A cell reads `_absent_` when the charm is missing from that run. Before two failures are compared, the parts that differ from run to run without meaning anything are removed: the names of temporary directories, and uv's progress lines when it fetches a git source. The tables show the original text, from the current run where the two are folded together.
 
 With `--format json`, the same diff is printed as a machine-readable object, carrying both runs' metadata alongside the counts the other formats render:
 

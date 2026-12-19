@@ -49,10 +49,13 @@ _DETAIL_NOISE: tuple[tuple[re.Pattern[str], str], ...] = (
     # uv's progress lines when it fetches a git source, which name the ref and
     # the commit (canonical/hyrum#253). A truncated summary can end partway
     # through one, so the bracketed ref, and its closing bracket, are optional.
-    (re.compile(r'\s*(?:Updating|Updated) \S+(?: \([^)\s]*\)?)?'), ''),
-    (re.compile(r'\s*Using CPython \S+(?: interpreter at: \S+)?'), ''),
-    # The random part of a temporary directory, as uv and tempfile name them.
-    (re.compile(r'(?<=/)\.?tmp[A-Za-z0-9_]{6,}(?=/|\b)'), 'tmp*'),
+    # The URL is not, since a test can say that it updated something too.
+    (re.compile(r'\s*(?:Updating|Updated) [a-z+]+://\S+(?: \([^)\s]*\)?)?'), ''),
+    (re.compile(r'\s*Using CPython \d+\.\d+\.\d+\S*(?: interpreter at: \S+)?'), ''),
+    # The random part of a temporary directory: `.tmp` and six characters from
+    # uv, and `tmp` and eight from tempfile, which has to be directly in /tmp
+    # because `tmpl_config` has the same shape.
+    (re.compile(r'(?<=/)\.tmp[A-Za-z0-9]{6}(?!\w)|(?<=/tmp/)tmp[a-z0-9_]{8}(?!\w)'), 'tmp*'),
     (re.compile(r'\s+'), ' '),
 )
 
@@ -339,8 +342,13 @@ def _cell(outcome: pool.Outcome | None) -> str:
         return f'skipped ({outcome.skip_reason})' if outcome.skip_reason else 'skipped'
     if outcome.status == 'no_target':
         return 'no target'
-    detail = normalise_detail(outcome.summary or outcome.error or '')
+    detail = ' '.join((outcome.summary or outcome.error or '').split())
     return f'{outcome.status}: {detail}' if detail else outcome.status
+
+
+def _same_failure(baseline: pool.Outcome, current: pool.Outcome) -> bool:
+    """Say whether a charm failed the same way in both runs, apart from noise."""
+    return normalise_detail(_cell(baseline)) == normalise_detail(_cell(current))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -516,7 +524,7 @@ def render_markdown(
         for key in failing
         if key in base_by_key
         and key in cur_by_key
-        and _cell(base_by_key[key]) == _cell(cur_by_key[key])
+        and _same_failure(base_by_key[key], cur_by_key[key])
     ]
     other = [key for key in failing if key not in same]
 
