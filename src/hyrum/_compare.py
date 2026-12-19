@@ -14,8 +14,8 @@ from hyrum import _pool as pool
 
 # Version of the `hyrum compare --format json` payload, independent of the
 # results-file schema version. 2 moved charms whose dependencies stopped
-# resolving out of `new_failures` into `new_unresolvable`, and added
-# `unrepeatable`.
+# resolving out of `new_failures` and `new_errors` into `new_unresolvable`,
+# and added `unrepeatable`.
 JSON_FORMAT_VERSION = 2
 
 # ``runner_error`` and ``patcher_error`` are host problems rather than charm

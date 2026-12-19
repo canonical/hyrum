@@ -200,7 +200,7 @@ RESOLVED
 These categories are reported:
 
 `New failures`
-: Charms that passed in the baseline and failed in the current run.
+: Charms that passed in the baseline and failed in the current run, other than those whose dependencies didn't resolve.
 
 `Dependencies don't resolve`
 : Charms that passed in the baseline and whose dependencies didn't resolve in the current run, so their tests didn't run. This is a break when the charm allows the new version of the patched package, and noise when one of its dependencies pins an exact version of it.
@@ -209,7 +209,7 @@ These categories are reported:
 : Charms that failed in the baseline and passed in the current run.
 
 `New errors`
-: Charms that ended as `patcher_error`, `runner_error`, or `timeout` in the current run without having done so in the baseline.
+: Charms that ended as `patcher_error`, `runner_error`, or `timeout` in the current run without having done so in the baseline. A charm that passed in the baseline and is now a `patcher_error` because nothing satisfied its requirements when it was locked again is under `Dependencies don't resolve` instead.
 
 `Not repeated when re-run`
 : With `--recheck`, charms that got worse or better, but didn't do the same when both sides were run again. These are left out of the other categories. A charm that got worse both times is not listed here, even if the kind of failure differed: it stays in its category from the first runs.
@@ -284,7 +284,7 @@ With `--format json`, the same diff is printed as a machine-readable object, car
 ```
 
 `version`
-: Schema version of this payload, independent of the saved-results `version`. It is bumped when the shape changes incompatibly, so a script can tell which contract it is reading. Version 2 moved charms whose dependencies stopped resolving from `new_failures` to `new_unresolvable`, and added `unrepeatable`.
+: Schema version of this payload, independent of the saved-results `version`. It is bumped when the shape changes incompatibly, so a script can tell which contract it is reading. Version 2 moved charms whose dependencies stopped resolving from `new_failures` and `new_errors` to `new_unresolvable`, and added `unrepeatable`.
 
 `only_in_baseline` / `only_in_current`
 : Charms present in one run and not the other. These are reported rather than counted as changes, and never trip `--fail-on-regression`.
