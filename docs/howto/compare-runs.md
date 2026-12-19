@@ -86,13 +86,23 @@ Passing `--no-fail` to the check step keeps the run's own pre-existing failures 
 
 ## Produce a report to share
 
-`--format markdown` renders the diff as a document with a pass-rate summary, a list per category, and a table of every non-passing charm with a one-line reason for each run:
+`--format markdown` renders the diff as a document with a pass-rate summary, and a table for each category with a one-line reason for each run. The charms that fail the same way in both runs are folded away at the end:
 
 ```text
 hyrum compare baseline.json current.json --format markdown > report.md
 ```
 
 Paste the result into an issue or a pull request on the dependency you are testing.
+
+Some of the changes might come from a flaky test, or from running the two sides on different machines. To find those, run both sides again for every charm that changed, on one machine, and pass the results to `--recheck`:
+
+```text
+hyrum check unit --no-patch --repo '^(charm-apt-mirror|hardware-observer-operator)$' --save baseline-again.json --no-fail
+hyrum check unit --patch 'ops @ canonical:fix/my-change' --repo '^(charm-apt-mirror|hardware-observer-operator)$' --save patched-again.json --no-fail
+hyrum compare baseline.json patched.json --recheck baseline-again.json patched-again.json --format markdown > report.md
+```
+
+The changes that don't happen again are in a table of their own, and `--fail-on-regression` doesn't count them.
 
 ## Turn saving off
 
