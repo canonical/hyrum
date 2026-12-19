@@ -212,7 +212,7 @@ These categories are reported:
 : Charms that ended as `patcher_error`, `runner_error`, or `timeout` in the current run without having done so in the baseline.
 
 `Not repeated when re-run`
-: With `--recheck`, charms that changed, but not the same way when both sides were run again. These are left out of the other categories.
+: With `--recheck`, charms that got worse or better, but didn't do the same when both sides were run again. These are left out of the other categories. A charm that got worse both times is not listed here, even if the kind of failure differed: it stays in its category from the first runs.
 
 If none of these has any entries, hyrum prints `No changes between runs.` instead.
 

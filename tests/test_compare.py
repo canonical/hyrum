@@ -456,6 +456,29 @@ def test_recheck_drops_changes_that_do_not_repeat():
     assert rechecked.current_pass_rate == result.current_pass_rate
 
 
+@pytest.mark.parametrize(
+    'again',
+    [
+        _o('alpha', 'timeout'),
+        _o('alpha', 'failed', summary='uv resolve: no solution'),
+    ],
+)
+def test_recheck_keeps_charms_that_got_worse_in_another_way(again: pool.Outcome):
+    base = [_o('alpha', 'passed')]
+    result = _compare.diff(base, [_o('alpha', 'failed', summary='1 failed')])
+    rechecked = _compare.recheck(result, base, [again])
+    assert rechecked.new_failures == ['/cache/alpha']
+    assert rechecked.regressions == ['/cache/alpha']
+    assert rechecked.unrepeatable == []
+
+
+def test_recheck_drops_a_break_that_was_a_fix_the_second_time():
+    result = _compare.diff([_o('alpha', 'passed')], [_o('alpha', 'failed')])
+    rechecked = _compare.recheck(result, [_o('alpha', 'failed')], [_o('alpha', 'passed')])
+    assert rechecked.regressions == []
+    assert rechecked.unrepeatable == ['/cache/alpha']
+
+
 def test_recheck_keeps_charms_that_were_not_run_again():
     base = [_o('alpha', 'passed')]
     cur = [_o('alpha', 'failed')]

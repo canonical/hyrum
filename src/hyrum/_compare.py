@@ -187,15 +187,6 @@ def diff(baseline: list[pool.Outcome], current: list[pool.Outcome]) -> CompareRe
     )
 
 
-def _category(result: CompareResult, key: str) -> str | None:
-    """Return which list of *result* a charm is in, or None if it didn't change."""
-    for name in ('new_failures', 'new_unresolvable', 'new_errors', 'resolved'):
-        charms: list[str] = getattr(result, name)
-        if key in charms:
-            return name
-    return None
-
-
 def recheck(
     result: CompareResult,
     baseline: Sequence[pool.Outcome],
@@ -208,17 +199,19 @@ def recheck(
     A charm whose change the second runs don't repeat moves to
     `unrepeatable`: a flaky test, or one that depends on the machine it ran
     on (canonical/hyrum#261), rather than anything the change did. A charm
-    that wasn't run again keeps its first result.
+    that got worse both times has repeated, even if it failed one time and
+    timed out the other, and stays where the first runs put it. A charm that
+    wasn't run again keeps its first result.
 
     The pass rates are still those of the first runs, which ran every charm.
     """
     again = diff(list(baseline), list(current))
     rerun = {str(o.repo) for o in baseline} & {str(o.repo) for o in current}
-    unrepeatable = [
-        key
-        for key in sorted({*result.regressions, *result.resolved} & rerun)
-        if _category(result, key) != _category(again, key)
-    ]
+    repeated = {
+        *(set(result.regressions) & set(again.regressions)),
+        *(set(result.resolved) & set(again.resolved)),
+    }
+    unrepeatable = sorted(({*result.regressions, *result.resolved} & rerun) - repeated)
 
     def keep(charms: list[str]) -> list[str]:
         return [charm for charm in charms if charm not in unrepeatable]
@@ -494,7 +487,7 @@ def render_markdown(
         print(f'## {_UNREPEATABLE_HEADING}', file=out)
         print(file=out)
         print(
-            'These changed between the two runs, but not the same way when both sides were '
+            'These got worse or better between the two runs, but not when both sides were '
             'run again, so the change is more likely a flaky test or a difference between '
             'machines than anything in the current run.',
             file=out,
