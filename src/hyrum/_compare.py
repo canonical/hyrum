@@ -256,6 +256,16 @@ _UNRESOLVABLE_HEADING = "Dependencies don't resolve"
 _UNREPEATABLE_HEADING = 'Not repeated when re-run'
 
 
+def _counts(result: CompareResult) -> str:
+    """Say how many charms changed in each way."""
+    return (
+        f'{_plural(len(result.new_failures), "new failure")}, '
+        f"{len(result.new_unresolvable)} that don't resolve, "
+        f'{_plural(len(result.new_errors), "new error")}, '
+        f'{len(result.resolved)} resolved'
+    )
+
+
 def _drift_sentence(result: CompareResult) -> str:
     """Describe the charms that appear in only one of the two runs."""
     return (
@@ -294,8 +304,7 @@ def render(result: CompareResult, *, file: TextIO | None = None) -> None:
         f'Pass rate: {bold}{current_pct}{reset} '
         f'(was {baseline_pct}) '
         f'delta {bold}{delta_str}{reset} '
-        f'({_plural(len(result.new_failures), "new failure")}, '
-        f'{len(result.resolved)} resolved)',
+        f'({_counts(result)})',
         file=out,
     )
 
@@ -308,7 +317,7 @@ def render(result: CompareResult, *, file: TextIO | None = None) -> None:
     if result.disjoint:
         red = _ansi.BRIGHT_RED if use_color else ''
         print(f'{red}Warning: {_DISJOINT_WARNING}{reset}', file=out)
-    elif not result.regressions and not result.resolved:
+    elif not result.regressions and not result.resolved and not result.unrepeatable:
         print(f'{green}No changes between runs.{reset}', file=out)
 
     if result.only_in_baseline or result.only_in_current:
@@ -463,10 +472,7 @@ def render_markdown(
         f'({result.baseline_passed}/{result.baseline_ran}). '
         f'Current pass rate: **{_fmt_pct(result.current_pass_rate)}** '
         f'({result.current_passed}/{result.current_ran}). '
-        f'{_plural(len(result.new_failures), "new failure")}, '
-        f"{len(result.new_unresolvable)} that don't resolve, "
-        f'{_plural(len(result.new_errors), "new error")}, '
-        f'{len(result.resolved)} resolved.',
+        f'{_counts(result)}.',
         file=out,
     )
     print(file=out)

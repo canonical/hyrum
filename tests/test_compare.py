@@ -258,6 +258,27 @@ def test_render_omits_drift_note_when_charm_sets_match():
     assert 'only in baseline' not in buf.getvalue()
 
 
+def test_render_counts_every_kind_of_change():
+    base = [_o('alpha', 'passed'), _o('beta', 'passed'), _o('gamma', 'passed')]
+    cur = [
+        _o('alpha', 'failed', summary='uv resolve: no solution'),
+        _o('beta', 'failed', summary='uv resolve: no solution'),
+        _o('gamma', 'timeout'),
+    ]
+    buf = io.StringIO()
+    _compare.render(_compare.diff(base, cur), file=buf)
+    assert "(0 new failures, 2 that don't resolve, 1 new error, 0 resolved)" in buf.getvalue()
+
+
+def test_render_does_not_say_no_changes_above_an_unrepeated_one():
+    base = [_o('alpha', 'passed')]
+    result = _compare.recheck(_compare.diff(base, [_o('alpha', 'failed')]), base, base)
+    buf = io.StringIO()
+    _compare.render(result, file=buf)
+    assert 'NOT REPEATED WHEN RE-RUN' in buf.getvalue()
+    assert 'No changes between runs.' not in buf.getvalue()
+
+
 def test_render_delta_is_in_percentage_points_with_one_decimal():
     base = [_o(f'c{i}', 'passed') for i in range(1000)]
     cur = [

@@ -61,7 +61,7 @@ To run a patched check against only the charms that passed in the baseline, see 
 Baseline: baseline.json — saved 2026-07-28T08:47:45Z, target unit, patch none
 Current: patched.json — saved 2026-07-28T09:31:02Z, target unit, patch ops @ canonical:fix/my-change
 
-Pass rate: 64.0% (was 67.0%) delta -3.0 pts (4 new failures, 1 resolved)
+Pass rate: 64.0% (was 67.0%) delta -3.0 pts (4 new failures, 0 that don't resolve, 0 new errors, 1 resolved)
 
 NEW FAILURES
 
