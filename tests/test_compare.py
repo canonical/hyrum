@@ -135,7 +135,7 @@ def test_markdown_render_includes_summaries_and_folds_identical_failures():
     assert '| cache/beta | passed | failed: 1 failed; KeyError: x |' in changed
     # alpha and gamma fail the same way in both runs, so they are folded away
     # with one column.
-    assert '<summary>2 charms that fail the same way in both runs</summary>' in folded
+    assert '<summary>Failing the same way in both runs: 2 charms</summary>' in folded
     assert '| Charm | Both runs |' in folded
     assert '| cache/alpha | failed: 3 failed; ValueError: bad |' in folded
     assert '| cache/gamma | patcher_error: patcher: lock failed |' in folded
@@ -267,7 +267,7 @@ def test_render_counts_every_kind_of_change():
     ]
     buf = io.StringIO()
     _compare.render(_compare.diff(base, cur), file=buf)
-    assert "(0 new failures, 2 that don't resolve, 1 new error, 0 resolved)" in buf.getvalue()
+    assert '(0 new failures, 2 unresolvable, 1 new error, 0 resolved)' in buf.getvalue()
 
 
 def test_render_does_not_say_no_changes_above_an_unrepeated_one():
@@ -403,7 +403,7 @@ def test_markdown_render_explains_unresolvable_dependencies():
     _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
     output = buf.getvalue()
     assert "## Dependencies don't resolve\n\nThese passed in the baseline" in output
-    assert "0 new failures, 1 that don't resolve" in output
+    assert '0 new failures, 1 unresolvable' in output
 
 
 def test_normalise_detail_drops_uv_fetch_progress():
@@ -465,7 +465,7 @@ def test_markdown_render_folds_failures_that_differ_only_in_noise():
     _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
     output = buf.getvalue()
     assert '## Other changes' not in output
-    assert '1 charm that fail' in output
+    assert 'Failing the same way in both runs: 1 charm<' in output
     # The text itself is as it was in the current run.
     assert '| failed: Error: /tmp/.tmpZyXwVu/x failed |' in output
 

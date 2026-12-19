@@ -186,7 +186,7 @@ The file is written to a temporary name and then renamed, so an interrupted save
 Baseline: baseline.json — saved 2026-07-28T08:47:45Z, target unit, patch none
 Current: current.json — saved 2026-07-28T08:47:45Z, target unit, patch ops @ https://github.com/canonical/operator@main
 
-Pass rate: 67.0% (was 67.0%) delta +0.0 pts (1 new failure, 0 that don't resolve, 0 new errors, 1 resolved)
+Pass rate: 67.0% (was 67.0%) delta +0.0 pts (1 new failure, 0 unresolvable, 0 new errors, 1 resolved)
 
 NEW FAILURES
 
@@ -221,7 +221,7 @@ With `--format markdown`, the same diff is rendered as a document with a pass-ra
 ```markdown
 # hyrum run comparison (unit)
 
-Baseline pass rate: **67.0%** (2/3). Current pass rate: **67.0%** (2/3). 1 new failure, 0 that don't resolve, 0 new errors, 1 resolved.
+Baseline pass rate: **67.0%** (2/3). Current pass rate: **67.0%** (2/3). 1 new failure, 0 unresolvable, 0 new errors, 1 resolved.
 
 ## New failures
 

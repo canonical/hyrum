@@ -264,7 +264,7 @@ def _counts(result: CompareResult) -> str:
     """Say how many charms changed in each way."""
     return (
         f'{_plural(len(result.new_failures), "new failure")}, '
-        f"{len(result.new_unresolvable)} that don't resolve, "
+        f'{len(result.new_unresolvable)} unresolvable, '
         f'{_plural(len(result.new_errors), "new error")}, '
         f'{len(result.resolved)} resolved'
     )
@@ -553,8 +553,8 @@ def render_markdown(
 
     if same:
         print(
-            f'<details><summary>{_plural(len(same), "charm")} that fail the same way in both runs'
-            '</summary>',
+            '<details><summary>Failing the same way in both runs: '
+            f'{_plural(len(same), "charm")}</summary>',
             file=out,
         )
         print(file=out)
