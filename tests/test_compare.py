@@ -530,6 +530,18 @@ def test_recheck_keeps_charms_that_were_not_run_again():
     assert rechecked.unrepeatable == []
 
 
+@pytest.mark.parametrize(
+    ('again_base', 'again_cur'),
+    [('skipped', 'skipped'), ('passed', 'skipped'), ('skipped', 'passed')],
+)
+def test_recheck_keeps_charms_that_were_skipped_the_second_time(again_base: str, again_cur: str):
+    # A run with --repo saves the charms that don't match it as skipped.
+    result = _compare.diff([_o('alpha', 'passed')], [_o('alpha', 'failed')])
+    rechecked = _compare.recheck(result, [_o('alpha', again_base)], [_o('alpha', again_cur)])
+    assert rechecked.new_failures == ['/cache/alpha']
+    assert rechecked.unrepeatable == []
+
+
 def test_markdown_render_shows_the_second_runs_of_unrepeated_changes():
     base = [_o('alpha', 'failed', summary='1 failed')]
     cur = [_o('alpha', 'passed')]

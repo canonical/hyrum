@@ -229,7 +229,7 @@ Charms are matched by their path relative to the charms directory, so two runs f
 : Default: `--no-fail-on-regression`
 
 `--recheck BASELINE CURRENT`
-: Results files from running both sides again, usually for only the charms that changed, and ideally on the same machine. A charm that got worse or better, but didn't do the same in the second runs, is reported as not repeated, rather than as a failure or a fix. A charm missing from the second runs keeps its first result. The pass rates are still those of `BASELINE` and `CURRENT`.
+: Results files from running both sides again, usually for only the charms that changed, and ideally on the same machine. A charm that got worse or better, but didn't do the same in the second runs, is reported as not repeated, rather than as a failure or a fix. A charm that is missing from either of the second runs, or was skipped in it, keeps its first result. The pass rates are still those of `BASELINE` and `CURRENT`.
 : Default: (not set)
 
 `--fixes PATH`

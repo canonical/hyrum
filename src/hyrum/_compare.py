@@ -210,12 +210,16 @@ def recheck(
     on (canonical/hyrum#261), rather than anything the change did. A charm
     that got worse both times has repeated, even if it failed one time and
     timed out the other, and stays where the first runs put it. A charm that
-    wasn't run again keeps its first result.
+    wasn't run again, on either side, keeps its first result. That includes
+    one that was skipped, which is how a run with `--repo` saves the charms
+    that don't match.
 
     The pass rates are still those of the first runs, which ran every charm.
     """
     again = diff(list(baseline), list(current))
-    rerun = {str(o.repo) for o in baseline} & {str(o.repo) for o in current}
+    rerun = {str(o.repo) for o in baseline if o.status != 'skipped'} & {
+        str(o.repo) for o in current if o.status != 'skipped'
+    }
     repeated = {
         *(set(result.regressions) & set(again.regressions)),
         *(set(result.resolved) & set(again.resolved)),
