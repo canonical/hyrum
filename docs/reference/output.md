@@ -216,7 +216,7 @@ These categories are reported:
 
 If none of these has any entries, hyrum prints `No changes between runs.` instead.
 
-With `--format markdown`, the same diff is rendered as a document with a pass-rate paragraph and a table per category. Charms that failed in both runs, but differently, are under `Other changes`. Charms that fail the same way in both runs are folded into a `<details>` block at the end, with a single column:
+With `--format markdown`, the same diff is rendered as a document with a pass-rate paragraph and a table per category. Charms that failed in both runs, but differently, or that failed in one and weren't run in the other, are under `Other changes`. Charms that fail the same way in both runs are folded into a `<details>` block at the end, with a single column:
 
 ```markdown
 # hyrum run comparison (unit)

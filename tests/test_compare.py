@@ -483,6 +483,22 @@ def test_markdown_render_lists_other_changes_to_failures():
     assert '<details>' not in output
 
 
+def test_markdown_render_lists_failures_that_only_one_side_ran():
+    base = [_o('alpha', 'failed', summary='1 failed'), _o('beta', 'no_target')]
+    cur = [
+        _o('alpha', 'skipped'),
+        _o('beta', 'failed', summary='2 failed'),
+        _o('gamma', 'failed', summary='3 failed'),
+    ]
+    buf = io.StringIO()
+    _compare.render_markdown(base, cur, _compare.diff(base, cur), file=buf)
+    other = buf.getvalue().split('## Other changes')[1]
+    assert "or weren't run on one side." in other
+    assert '| cache/alpha | failed: 1 failed | skipped |' in other
+    assert '| cache/beta | no target | failed: 2 failed |' in other
+    assert '| cache/gamma | _absent_ | failed: 3 failed |' in other
+
+
 def test_recheck_drops_changes_that_do_not_repeat():
     base = [_o('alpha', 'failed'), _o('beta', 'passed'), _o('gamma', 'passed')]
     cur = [_o('alpha', 'passed'), _o('beta', 'failed'), _o('gamma', 'failed')]

@@ -543,7 +543,11 @@ def render_markdown(
     if other:
         print('## Other changes', file=out)
         print(file=out)
-        print('These failed in at least one run, and the failure changed.', file=out)
+        print(
+            "These failed in at least one run, but not in the same way in both, or weren't run "
+            'on one side.',
+            file=out,
+        )
         print(file=out)
         _table(out, other, runs)
 
