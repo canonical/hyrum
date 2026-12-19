@@ -275,6 +275,7 @@ def test_render_does_not_say_no_changes_above_an_unrepeated_one():
     result = _compare.recheck(_compare.diff(base, [_o('alpha', 'failed')]), base, base)
     buf = io.StringIO()
     _compare.render(result, file=buf)
+    assert '0 resolved, 1 not repeated)' in buf.getvalue()
     assert 'NOT REPEATED WHEN RE-RUN' in buf.getvalue()
     assert 'No changes between runs.' not in buf.getvalue()
 
@@ -566,6 +567,7 @@ def test_markdown_render_shows_the_second_runs_of_unrepeated_changes():
     buf = io.StringIO()
     _compare.render_markdown(base, cur, result, file=buf, rechecked=again)
     output = buf.getvalue()
+    assert '0 resolved, 1 not repeated.' in output
     assert '## Not repeated when re-run' in output
     assert '| Charm | Baseline | Current | Baseline again | Current again |' in output
     assert '| cache/alpha | failed: 1 failed | passed | passed | passed |' in output

@@ -267,12 +267,17 @@ _UNREPEATABLE_HEADING = 'Not repeated when re-run'
 
 def _counts(result: CompareResult) -> str:
     """Say how many charms changed in each way."""
-    return (
+    counts = (
         f'{_plural(len(result.new_failures), "new failure")}, '
         f'{len(result.new_unresolvable)} unresolvable, '
         f'{_plural(len(result.new_errors), "new error")}, '
         f'{len(result.resolved)} resolved'
     )
+    # The pass rates are from the first runs, so without these the numbers
+    # wouldn't add up. There are only any after a recheck.
+    if result.unrepeatable:
+        counts += f', {len(result.unrepeatable)} not repeated'
+    return counts
 
 
 def _drift_sentence(result: CompareResult) -> str:
