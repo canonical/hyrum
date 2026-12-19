@@ -34,9 +34,18 @@ _NON_PASSING: frozenset[str] = frozenset({
 })
 
 
-# A summary that says the charm's dependencies didn't resolve, so its tests
-# never ran. These are the labels `_summary` gives the resolver failures.
-_UNRESOLVABLE_PREFIXES: tuple[str, ...] = ('uv resolve:', 'poetry resolve:')
+# The summaries that say the charm's dependencies didn't resolve, so its tests
+# never ran. `_summary` has two more labels for resolvers that are left out. uv
+# asking for a direct requirement means that hyrum didn't patch the charm
+# properly, and Poetry's "package not found" also matches the error Python
+# raises when an installed package's metadata is missing.
+_UNRESOLVABLE_SUMMARIES: frozenset[str] = frozenset({
+    'uv resolve: no solution',
+    'uv resolve: failed to resolve dependencies',
+    'uv resolve: dependency conflict',
+    'poetry resolve: version solving failed',
+    'poetry resolve: solver error',
+})
 
 # What a relock prints when nothing satisfies the patched requirements. A
 # relock that fails is a `patcher_error` (see canonical/hyrum#179), so the
@@ -70,7 +79,7 @@ def normalise_detail(detail: str) -> str:
 def is_unresolvable(outcome: pool.Outcome) -> bool:
     """Say whether a charm's dependencies didn't resolve, so its tests never ran."""
     if outcome.status == 'failed':
-        return outcome.summary.startswith(_UNRESOLVABLE_PREFIXES)
+        return outcome.summary in _UNRESOLVABLE_SUMMARIES
     if outcome.status == 'patcher_error':
         text = f'{outcome.summary} {outcome.error}'
         return any(marker in text for marker in _UNRESOLVABLE_RELOCK)

@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from hyrum import _compare
+from hyrum import _compare, _summary
 from hyrum import _pool as pool
 
 
@@ -351,6 +351,28 @@ def test_diff_unresolvable_dependencies_are_not_new_failures():
     assert result.new_failures == ['/cache/gamma']
     assert result.new_errors == []
     assert result.regressions == ['/cache/alpha', '/cache/beta', '/cache/gamma']
+
+
+@pytest.mark.parametrize(
+    ('output', 'unresolvable'),
+    [
+        (b'No solution found when resolving dependencies', True),
+        (b'Failed to resolve dependencies for `alpha`', True),
+        (b'Because alpha depends on ops==2.0, it failed', True),
+        (b'So, because alpha depends on ops, version solving failed.', True),
+        (b'SolverProblemError', True),
+        # Hyrum has to add these to the charm, so this is a problem in hyrum.
+        (b'URL dependencies must be expressed as direct requirements', False),
+        # Python raises this too, while the tests are running.
+        (b'importlib.metadata.PackageNotFoundError: No package metadata was found', False),
+    ],
+)
+def test_only_a_failed_resolve_is_unresolvable(output: bytes, unresolvable: bool):
+    summary = _summary.from_run_output(output, status='failed', returncode=1)
+    assert ' resolve: ' in summary
+    result = _compare.diff([_o('alpha', 'passed')], [_o('alpha', 'failed', summary=summary)])
+    assert bool(result.new_unresolvable) is unresolvable
+    assert bool(result.new_failures) is not unresolvable
 
 
 def test_markdown_render_explains_unresolvable_dependencies():
