@@ -66,7 +66,7 @@ The checks can write to that directory, so choose one you are content for third-
 ## System requirements
 
 - Python 3.11 or later
-- `tox` or `make` on your PATH (whichever your charms use)
+- `tox` or `make` on your PATH (whichever your charms use). Install `tox` with the `tox-uv` plugin, which the charms that set a uv runner need: `uv tool install tox --with tox-uv`
 - `git` on your PATH, for `hyrum get-charms` and any manual cloning
 
 When `--patch` points at a git URL or local checkout, you also need:

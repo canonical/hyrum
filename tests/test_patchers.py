@@ -372,6 +372,184 @@ def test_tox_included_requirements_patched_once(
     assert _read(dev) == 'ops==2.22.0\n'
 
 
+# ---- tox.toml and pyproject.toml [tool.tox] deps -----------------------------
+
+
+_TOX_TOML = textwrap.dedent("""\
+    requires = ["tox>=4.21"]  # tox-uv is installed alongside
+    env_list = ["unit"]
+
+    [env_run_base]
+    deps = ["ops>=2.17", "pytest"]
+
+    [env.unit]
+    description = "ops in a description is left alone"
+    deps = [
+        "ops[testing]",
+        { replace = "ref", of = ["env_run_base", "deps"], extend = true },
+    ]
+    commands = [["pytest", "{posargs}"]]
+""")
+
+
+def test_tox_toml_deps_patched(tmp_path: pathlib.Path, ops_branch: patchers.OpsSource):
+    # Tool-only, so the patch is a patcher_error unless tox.toml counts as declaring ops.
+    (tmp_path / 'pyproject.toml').write_text('[tool.ruff]\nline-length = 99\n')
+    tox_toml = tmp_path / 'tox.toml'
+    tox_toml.write_text(_TOX_TOML)
+    with patchers.OpsSourcePatcher(ops_branch).apply(tmp_path):
+        assert _read(tox_toml) == textwrap.dedent("""\
+            requires = ["tox>=4.21"]  # tox-uv is installed alongside
+            env_list = ["unit"]
+
+            [env_run_base]
+            deps = ["ops @ git+https://github.com/canonical/operator@fix/X", "pytest"]
+
+            [env.unit]
+            description = "ops in a description is left alone"
+            deps = [
+                "ops-scenario @ git+https://github.com/canonical/operator@fix/X#subdirectory=testing",
+                "ops[testing] @ git+https://github.com/canonical/operator@fix/X",
+                { replace = "ref", of = ["env_run_base", "deps"], extend = true },
+            ]
+            commands = [["pytest", "{posargs}"]]
+        """)
+    assert _read(tox_toml) == _TOX_TOML
+
+
+def test_tox_toml_included_requirements_patched(
+    tmp_path: pathlib.Path, ops_main: patchers.OpsSource
+):
+    (tmp_path / 'pyproject.toml').write_text('[tool.ruff]\nline-length = 99\n')
+    (tmp_path / 'tox.toml').write_text('[env.unit]\ndeps = ["-r {tox_root}/reqs/unit.txt"]\n')
+    (tmp_path / 'reqs').mkdir()
+    unit = tmp_path / 'reqs' / 'unit.txt'
+    unit.write_text('ops==2.22.0\n')
+    with patchers.OpsSourcePatcher(ops_main).apply(tmp_path):
+        assert _read(unit) == 'ops @ git+https://github.com/canonical/operator\n'
+    assert _read(unit) == 'ops==2.22.0\n'
+
+
+_PYPROJECT_TOOL_TOX = textwrap.dedent("""\
+    [project]
+    name = "c"
+    version = "0"
+    dependencies = ["ops>=2.17"]
+
+    [tool.tox.env.unit]
+    # a comment
+    deps = [
+        "ops[testing]",
+        "pytest",
+    ]
+""")
+
+
+def test_pyproject_tool_tox_deps_patched(tmp_path: pathlib.Path, ops_branch: patchers.OpsSource):
+    pyproject = tmp_path / 'pyproject.toml'
+    pyproject.write_text(_PYPROJECT_TOOL_TOX)
+    with patchers.OpsSourcePatcher(ops_branch).apply(tmp_path):
+        assert _read(pyproject) == textwrap.dedent("""\
+            [project]
+            name = "c"
+            version = "0"
+            dependencies = ["ops @ git+https://github.com/canonical/operator@fix/X"]
+
+            [tool.tox.env.unit]
+            # a comment
+            deps = [
+                "ops-scenario @ git+https://github.com/canonical/operator@fix/X#subdirectory=testing",
+                "ops[testing] @ git+https://github.com/canonical/operator@fix/X",
+                "pytest",
+            ]
+        """)
+    assert _read(pyproject) == _PYPROJECT_TOOL_TOX
+
+
+@pytest.mark.parametrize(('quote', 'escape'), [('"""', '\\\\#'), ("'''", '\\#')])
+def test_pyproject_legacy_tox_ini_deps_patched(
+    tmp_path: pathlib.Path, ops_branch: patchers.OpsSource, quote: str, escape: str
+):
+    original = textwrap.dedent(f"""\
+        [project]
+        name = "c"
+        version = "0"
+        dependencies = ["ops>=2.17"]
+
+        [tool.tox]
+        legacy_tox_ini = {quote}
+        [testenv:unit]
+        deps =
+            ops[testing]
+            pytest
+        {quote}
+    """)
+    pyproject = tmp_path / 'pyproject.toml'
+    pyproject.write_text(original)
+    with patchers.OpsSourcePatcher(ops_branch).apply(tmp_path):
+        patched = _read(pyproject)
+        assert patched == original.replace(
+            'ops>=2.17', 'ops @ git+https://github.com/canonical/operator@fix/X'
+        ).replace(
+            '    ops[testing]\n',
+            '    ops[testing] @ git+https://github.com/canonical/operator@fix/X\n'
+            f'    ops-scenario @ git+https://github.com/canonical/operator@fix/X{escape}'
+            'subdirectory=testing\n',
+        )
+        # What tox reads: the same escape that it needs in a tox.ini.
+        legacy = tomllib.loads(patched)['tool']['tox']['legacy_tox_ini']
+        assert 'operator@fix/X\\#subdirectory=testing\n' in legacy
+    assert _read(pyproject) == original
+
+
+def test_pyproject_legacy_tox_ini_not_found_raises(
+    tmp_path: pathlib.Path, ops_main: patchers.OpsSource
+):
+    # A one-line string: ops is declared, but not where it can be rewritten in place.
+    original = '[tool.tox]\nlegacy_tox_ini = "[testenv]\\ndeps = ops\\n"\n'
+    pyproject = tmp_path / 'pyproject.toml'
+    pyproject.write_text(original)
+    with (
+        pytest.raises(patchers.PatcherError, match='cannot find the legacy_tox_ini string'),
+        patchers.OpsSourcePatcher(ops_main).apply(tmp_path),
+    ):
+        pass
+    assert _read(pyproject) == original
+
+
+def test_malformed_tox_toml_raises(tmp_path: pathlib.Path, ops_main: patchers.OpsSource):
+    (tmp_path / 'pyproject.toml').write_text('[project]\nname = "c"\ndependencies = ["ops"]\n')
+    (tmp_path / 'tox.toml').write_text('[env.unit\n')
+    with (
+        pytest.raises(patchers.PatcherError, match='could not parse'),
+        patchers.OpsSourcePatcher(ops_main).apply(tmp_path),
+    ):
+        pass
+
+
+def test_tox_ini_wins_over_tox_toml(tmp_path: pathlib.Path, ops_main: patchers.OpsSource):
+    (tmp_path / 'pyproject.toml').write_text('[tool.ruff]\nline-length = 99\n')
+    tox_ini = tmp_path / 'tox.ini'
+    tox_ini.write_text('[testenv]\ndeps =\n    ops\n')
+    tox_toml = tmp_path / 'tox.toml'
+    tox_toml.write_text('[env_run_base]\ndeps = ["ops"]\n')
+    with patchers.OpsSourcePatcher(ops_main).apply(tmp_path):
+        assert 'operator' in _read(tox_ini)
+        assert _read(tox_toml) == '[env_run_base]\ndeps = ["ops"]\n'
+
+
+def test_pyproject_tool_tox_wins_over_tox_toml(
+    tmp_path: pathlib.Path, ops_main: patchers.OpsSource
+):
+    pyproject = tmp_path / 'pyproject.toml'
+    pyproject.write_text('[tool.tox.env_run_base]\ndeps = ["ops"]\n')
+    tox_toml = tmp_path / 'tox.toml'
+    tox_toml.write_text('[env_run_base]\ndeps = ["ops"]\n')
+    with patchers.OpsSourcePatcher(ops_main).apply(tmp_path):
+        assert 'operator' in _read(pyproject)
+        assert _read(tox_toml) == '[env_run_base]\ndeps = ["ops"]\n'
+
+
 # ---- pyproject.toml: PEP 621 (no uv, no poetry) ------------------------------
 
 

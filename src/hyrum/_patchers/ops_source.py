@@ -38,6 +38,7 @@ import packaging.requirements
 import packaging.specifiers
 import packaging.utils
 
+from hyrum import _tox_config
 from hyrum._patchers import _common, base
 from hyrum._patchers._common import (
     detect_pyproject_flavour,
@@ -217,12 +218,12 @@ class OpsSource:
 
 @dataclasses.dataclass(frozen=True)
 class _ToxPatch:
-    """What patching a charm's ``tox.ini`` touched."""
+    """What patching a charm's tox configuration touched."""
 
     patched: frozenset[pathlib.Path]
-    """Resolved paths of ``tox.ini`` and the requirements files it includes, where changed."""
+    """Resolved paths of the tox config and the requirements files it includes, where changed."""
     declares_ops: bool
-    """Whether ``tox.ini`` declares ops (or a companion), directly or by inclusion."""
+    """Whether the tox config declares ops (or a companion), directly or by inclusion."""
 
 
 class OpsSourcePatcher:
@@ -250,17 +251,17 @@ class OpsSourcePatcher:
 
     @contextlib.contextmanager
     def _apply_tox(self, repo: pathlib.Path) -> Generator[_ToxPatch, None, None]:
-        """Patch ops in ``tox.ini``'s ``deps``, and in the requirements files they include."""
-        tox_ini = repo / 'tox.ini'
-        if not tox_ini.exists():
+        """Patch ops in the tox ``deps``, and in the requirements files they include."""
+        config = _tox_config.find(repo)
+        if config is None:
             yield _ToxPatch(patched=frozenset(), declares_ops=False)
             return
-        original = tox_ini.read_text()
-        new_text, declares_ops, includes = _patch_tox_ini(original, self.ops)
+        original = config.read_text()
+        new_text, declares_ops, includes = _patch_tox_config(config, original, self.ops)
         snapshots: dict[pathlib.Path, str | None] = {}
         if new_text != original:
-            snapshots[tox_ini] = original
-        for include in _resolve_tox_includes(includes, repo, original):
+            snapshots[config] = original
+        for include in includes:
             text = include.read_text()
             # Only an include that names ops: appending ops to, say, a lint
             # env's requirements would install it where the charm does not.
@@ -268,10 +269,10 @@ class OpsSourcePatcher:
                 snapshots[include] = text
                 declares_ops = True
         try:
-            if tox_ini in snapshots:
-                tox_ini.write_text(new_text)
+            if config in snapshots:
+                config.write_text(new_text)
             for path in snapshots:
-                if path != tox_ini:
+                if path != config:
                     _patch_requirements_file(path, self.ops)
             yield _ToxPatch(
                 patched=frozenset(path.resolve() for path in snapshots),
@@ -398,7 +399,7 @@ class OpsSourcePatcher:
                 new_text = self._rewrite_pyproject(original_text, parsed, flavour)
             elif ops_in_tox:
                 # A pyproject.toml that only holds tool config: the charm
-                # declares ops in tox.ini, which is already patched.
+                # declares ops in its tox config, which is already patched.
                 new_text = original_text
             else:
                 raise base.PatcherError(
@@ -731,7 +732,9 @@ _TOX_COMMENT_RE = re.compile(r'\s*(?<!\\)#.*')
 _TOX_INCLUDE_RE = re.compile(r'^(?:-r|--requirement)(?:\s*=\s*|\s*)(?P<path>\S+)$')
 
 
-def _patch_tox_ini(original: str, ops: OpsSource) -> tuple[str, bool, list[str]]:
+def _patch_tox_ini(
+    original: str, ops: OpsSource, escape: Callable[[str], str] | None = None
+) -> tuple[str, bool, list[str]]:
     """Point the ops lines in every ``deps`` of a ``tox.ini`` at ``ops``.
 
     A ``deps`` entry that declares ``ops`` is rewritten in place, keeping its
@@ -741,9 +744,13 @@ def _patch_tox_ini(original: str, ops: OpsSource) -> tuple[str, bool, list[str]]
     the patched source and then looks on PyPI for the development version of
     ``ops-scenario`` that it pins.
 
+    ``escape`` is applied to each requirement written, in place of
+    :func:`_tox_escape`.
+
     Returns the new text, whether ``ops`` or a companion is declared at all,
     and the raw paths of the requirements files that the ``deps`` include.
     """
+    escape = escape or _tox_escape
     out: list[str] = []
     includes: list[str] = []
     declares_ops = False
@@ -757,7 +764,7 @@ def _patch_tox_ini(original: str, ops: OpsSource) -> tuple[str, bool, list[str]]
     def flush() -> None:
         for index, lead, extras in reversed(pending):
             added = [
-                f'{lead}{_tox_escape(ops.pep508_dep(pkg, subdir=subdir))}\n'
+                f'{lead}{escape(ops.pep508_dep(pkg, subdir=subdir))}\n'
                 for extra, (pkg, subdir) in _COMPANION_PACKAGES.items()
                 if extra in extras and pkg not in declared
             ]
@@ -805,7 +812,7 @@ def _patch_tox_ini(original: str, ops: OpsSource) -> tuple[str, bool, list[str]]
         if name == 'ops':
             extras = _ops_extras_from_pep508_line(entry)
             dep = ops.pep508_dep('ops', extras=sorted(extras))
-            out.append(f'{lead}{prefix}{_tox_escape(dep)}\n')
+            out.append(f'{lead}{prefix}{escape(dep)}\n')
             if ops.overrides_companions():
                 pending.append((len(out) - 1, f'{continuation}{prefix}', extras))
             continue
@@ -814,7 +821,7 @@ def _patch_tox_ini(original: str, ops: OpsSource) -> tuple[str, bool, list[str]]
             continue
         declared.add(name)
         subdir = next(sub for pkg, sub in _COMPANION_PACKAGES.values() if pkg == name)
-        out.append(f'{lead}{prefix}{_tox_escape(ops.pep508_dep(name, subdir=subdir))}\n')
+        out.append(f'{lead}{prefix}{escape(ops.pep508_dep(name, subdir=subdir))}\n')
     flush()
     return ''.join(out), declares_ops, includes
 
@@ -878,6 +885,127 @@ def _resolve_tox_includes(
         if path.is_file() and path.is_relative_to(root) and path not in resolved:
             resolved.append(path)
     return resolved
+
+
+def _patch_tox_config(
+    path: pathlib.Path, original: str, ops: OpsSource
+) -> tuple[str, bool, list[pathlib.Path]]:
+    """Point the ops entries in the ``deps`` of a charm's tox config at ``ops``.
+
+    ``path`` is the file :func:`hyrum._tox_config.find` returns. Returns the
+    new text, whether ``ops`` or a companion is declared at all, and the
+    requirements files that the ``deps`` include.
+    """
+    if path.name == 'tox.ini':
+        new_text, declares_ops, includes = _patch_tox_ini(original, ops)
+        return new_text, declares_ops, _resolve_tox_includes(includes, path.parent, original)
+    try:
+        parsed = tomllib.loads(original)
+    except tomllib.TOMLDecodeError as exc:
+        raise base.PatcherError(f'could not parse {path}: {exc}') from exc
+    if path.name == 'tox.toml':
+        new_text, declares_ops, includes = _patch_tox_toml(original, parsed, ops)
+        ini = ''
+    elif set(config := parsed['tool']['tox']) - {'legacy_tox_ini'}:
+        # tox reads [tool.tox] as TOML if it has anything else in it.
+        new_text, declares_ops, includes = _patch_tox_toml(original, config, ops, 'tool.tox.')
+        ini = ''
+    else:
+        ini = config['legacy_tox_ini']
+        new_text, declares_ops, includes = _patch_legacy_tox_ini(original, ini, ops)
+    # ``{[section]key}`` references in the include paths are looked up in ``ini``.
+    return new_text, declares_ops, _resolve_tox_includes(includes, path.parent, ini)
+
+
+_TOX_DEPS_OPENER_RE = re.compile(r'\s*deps\s*=\s*\[')
+
+
+def _patch_tox_toml(
+    original: str, config: dict[str, Any], ops: OpsSource, prefix: str = ''
+) -> tuple[str, bool, list[str]]:
+    """Point the ops entries in every ``deps`` of a TOML tox config at ``ops``.
+
+    ``config`` is the tox table, parsed: the whole of a ``tox.toml``, or the
+    ``[tool.tox]`` of a ``pyproject.toml``, in which case ``prefix`` is
+    ``tool.tox.``. Each entry is rewritten in place, as in a PEP 621 array.
+    As in a ``tox.ini``, the companions that the ops extras pull in are added
+    to the same ``deps``, unless it declares them. Only the arrays under a
+    table header (``[env.unit]``) are patched, not ones in dotted keys or
+    inline tables.
+
+    Returns the new text, whether ``ops`` or a companion is declared at all,
+    and the raw paths of the requirements files that the ``deps`` include.
+    """
+
+    def opens_deps(section: str, raw: str) -> bool:
+        env = section == f'{prefix}env_run_base' or section.startswith(f'{prefix}env.')
+        return env and _TOX_DEPS_OPENER_RE.match(raw) is not None
+
+    text = _rewrite_pep508_ops_strings(original, ops, opens_deps)
+    envs: Any = config.get('env', {})
+    tables = [('env_run_base', config.get('env_run_base'))]
+    if isinstance(envs, dict):
+        tables.extend((f'env.{name}', table) for name, table in envs.items())
+    declares_ops = False
+    includes: list[str] = []
+    for name, table in tables:
+        deps: Any = table.get('deps') if isinstance(table, dict) else None
+        if not isinstance(deps, list):
+            continue
+        declared: set[str] = set()
+        extras: set[str] = set()
+        for entry in (d.strip() for d in deps if isinstance(d, str)):
+            if include := _TOX_INCLUDE_RE.match(entry):
+                includes.append(include.group('path'))
+            if (pkg := _requirement_names_ops(entry)) is not None:
+                declared.add(pkg)
+                extras |= _ops_extras_from_pep508_line(entry)
+        declares_ops = declares_ops or bool(declared)
+        companions = [
+            ops.pep508_dep(pkg, subdir=subdir)
+            for extra, (pkg, subdir) in _COMPANION_PACKAGES.items()
+            if extra in extras and pkg not in declared
+        ]
+        if companions and ops.overrides_companions():
+            text = _prepend_to_array(text, f'{prefix}{name}', 'deps', companions)
+    return text, declares_ops, includes
+
+
+_LEGACY_TOX_INI_RE = re.compile(
+    r"""
+    ^[ \t]* legacy_tox_ini \s* = \s* (?P<quote> \"\"\" | ''' ) \n?
+    (?P<body> .*? ) (?P=quote)
+    """,
+    re.MULTILINE | re.DOTALL | re.VERBOSE,
+)
+
+
+def _toml_basic_escape(dep: str) -> str:
+    """Escape a ``tox.ini`` requirement for a TOML basic string, where a backslash escapes."""
+    return _tox_escape(dep).replace('\\', '\\\\')
+
+
+def _patch_legacy_tox_ini(original: str, ini: str, ops: OpsSource) -> tuple[str, bool, list[str]]:
+    """Point the ops lines in the ``legacy_tox_ini`` string of a ``pyproject.toml`` at ``ops``.
+
+    ``ini`` is the string's value. It is patched as a ``tox.ini``, where it is
+    in ``original``, so that the rest of the file is left as it was. A charm
+    that declares ops in a string written some other way is a patcher error,
+    rather than a run against ops from PyPI.
+    """
+    match = _LEGACY_TOX_INI_RE.search(original)
+    if match is None:
+        _, declares_ops, includes = _patch_tox_ini(ini, ops)
+        if declares_ops:
+            raise base.PatcherError('cannot find the legacy_tox_ini string that declares ops')
+        return original, False, includes
+    escape = _tox_escape if match.group('quote') == "'''" else _toml_basic_escape
+    body, declares_ops, includes = _patch_tox_ini(match.group('body'), ops, escape)
+    return (
+        original[: match.start('body')] + body + original[match.end('body') :],
+        declares_ops,
+        includes,
+    )
 
 
 def _collect_pyproject_ops_extras(data: dict[str, Any]) -> set[str]:
@@ -1193,16 +1321,36 @@ def _prepend_to_array(text: str, section: str, array: str, entries: Sequence[str
     return ''.join(out)
 
 
-def _rewrite_pep508_ops_strings(text: str, ops: OpsSource) -> str:
+def _opens_pep621_dep_array(section: str, raw: str) -> bool:
+    """Does ``raw`` open a PEP 621 or PEP 735 dependency array in ``[section]``?"""
+    # Under [project] only ``dependencies = [`` qualifies; under opt-deps /
+    # dep-groups any ``name = [`` is a dep array by structure.
+    if section == 'project':
+        return _DEPS_ARRAY_OPENER_RE.match(raw) is not None
+    opt_or_group = (
+        section == 'project.optional-dependencies'
+        or section.startswith('project.optional-dependencies.')
+        or section == 'dependency-groups'
+        or section.startswith('dependency-groups.')
+    )
+    return opt_or_group and _NAMED_ARRAY_OPENER_RE.match(raw) is not None
+
+
+def _rewrite_pep508_ops_strings(
+    text: str,
+    ops: OpsSource,
+    is_dep_array_opener: Callable[[str, str], bool] = _opens_pep621_dep_array,
+) -> str:
     """Rewrite quoted PEP 508 ops entries in-place to point at the git source.
 
     Targets ``"ops..."`` / ``"ops-scenario..."`` / ``"ops-tracing..."``
-    strings inside sections that hold dep arrays — ``[project]``
+    strings inside sections that hold dep arrays — by default ``[project]``
     ``dependencies``, ``[project.optional-dependencies]``, and
-    ``[dependency-groups]``. Other quoted ops-mentions
-    (e.g. ``keywords = ["ops"]``, ``description = "ops charm"``) are left alone.
-    The companions are left alone too when ``ops`` is from PyPI, since their
-    versioning is independent of ``ops``.
+    ``[dependency-groups]``; otherwise, the arrays opened by the lines for
+    which ``is_dep_array_opener(section, line)`` is true. Other quoted
+    ops-mentions (e.g. ``keywords = ["ops"]``, ``description = "ops charm"``)
+    are left alone. The companions are left alone too when ``ops`` is from
+    PyPI, since their versioning is independent of ``ops``.
     """
     companions = ops.overrides_companions()
 
@@ -1234,23 +1382,8 @@ def _rewrite_pep508_ops_strings(text: str, ops: OpsSource) -> str:
             out_lines.append(raw)
             continue
 
-        opt_or_group = (
-            section == 'project.optional-dependencies'
-            or section.startswith('project.optional-dependencies.')
-            or section == 'dependency-groups'
-            or section.startswith('dependency-groups.')
-        )
-        is_project = section == 'project'
-
-        # Detect the start of a dep array on this line. Under [project] only
-        # ``dependencies = [`` qualifies; under opt-deps / dep-groups any
-        # ``name = [`` is a dep array by structure.
-        opens_dep_array = False
-        if bracket_depth == 0 and (
-            (is_project and _DEPS_ARRAY_OPENER_RE.match(raw))
-            or (opt_or_group and _NAMED_ARRAY_OPENER_RE.match(raw))
-        ):
-            opens_dep_array = True
+        # Detect the start of a dep array on this line.
+        opens_dep_array = bracket_depth == 0 and is_dep_array_opener(section, raw)
 
         line_in_dep_array = in_dep_array or opens_dep_array
         if line_in_dep_array:
