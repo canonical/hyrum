@@ -281,6 +281,24 @@ def test_a_root_harness_runs_charms_that_cannot_run_by_themselves(
     assert list(_enumerate.iter_charm_repos(cache)) == [repo]
 
 
+@pytest.mark.parametrize(
+    ('tox_toml', 'pyproject'),
+    [
+        ('[env.unit]\n', '[project]\nname = "operators"\nversion = "0"\n'),
+        (None, '[project]\nname = "operators"\nversion = "0"\n\n[tool.tox.env.unit]\n'),
+    ],
+)
+def test_a_root_harness_can_configure_tox_in_toml(
+    owner: pathlib.Path, cache: pathlib.Path, tox_toml: str | None, pyproject: str
+):
+    repo = owner / 'operators'
+    make_charm(repo / 'charms' / 'alpha', tox=False)
+    if tox_toml is not None:
+        (repo / 'tox.toml').write_text(tox_toml)
+    (repo / 'pyproject.toml').write_text(pyproject)
+    assert list(_enumerate.iter_charm_repos(cache)) == [repo]
+
+
 def test_a_root_harness_is_not_used_when_a_charm_can_run_by_itself(
     owner: pathlib.Path, cache: pathlib.Path, caplog: pytest.LogCaptureFixture
 ):

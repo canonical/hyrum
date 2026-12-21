@@ -8,13 +8,13 @@ import pathlib
 import time
 from collections.abc import Sequence
 
-from hyrum import _process
+from hyrum import _process, _tox_config
 from hyrum._runners import base
 
 logger = logging.getLogger(__name__)
 
 # `tox -e <env>` returns this when the requested environment does not exist
-# in the charm's tox.ini. We treat it as a skip, not a failure.
+# in the charm's tox config. We treat it as a skip, not a failure.
 _TOX_NO_ENV_RETURNCODE = 254
 
 
@@ -34,8 +34,8 @@ class ToxRunner:
 
     @classmethod
     def detect(cls, repo: pathlib.Path) -> bool:
-        """Return True if ``repo`` has a ``tox.ini``."""
-        return (repo / 'tox.ini').exists()
+        """Return True if ``repo`` has a tox configuration file."""
+        return _tox_config.find(repo) is not None
 
     async def run(self, repo: pathlib.Path, target: str) -> base.RunResult:
         """Invoke ``tox -e <target>`` in ``repo`` and capture the result."""
