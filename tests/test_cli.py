@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
@@ -315,7 +316,7 @@ def test_cli_end_to_end_with_stubbed_runner(
     make_charm(cache / 'alpha', requirements=True)
     make_charm(cache / 'beta', requirements=True)
 
-    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async]
+    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async]
         return runners.RunResult(
             repo=repo,
             runner=self.name,
@@ -325,7 +326,7 @@ def test_cli_end_to_end_with_stubbed_runner(
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', fake_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', fake_run)
 
     rc = _run([
         'check',
@@ -341,7 +342,7 @@ def test_cli_end_to_end_with_stubbed_runner(
     assert 'passed' in captured.out
 
 
-async def _fail_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async]
+async def _fail_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async]
     return runners.RunResult(
         repo=repo,
         runner=self.name,
@@ -359,7 +360,7 @@ def test_cli_exits_nonzero_by_default_on_failure(
     cache.mkdir()
     make_charm(cache / 'alpha', requirements=True)
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', _fail_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', _fail_run)
 
     rc = _run(['check', 'unit', '--charms-dir', str(cache), '--no-patch'])
     assert rc == 1
@@ -370,7 +371,7 @@ def test_cli_no_fail_forces_exit_zero(monkeypatch: pytest.MonkeyPatch, tmp_path:
     cache.mkdir()
     make_charm(cache / 'alpha', requirements=True)
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', _fail_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', _fail_run)
 
     rc = _run(['check', 'unit', '--charms-dir', str(cache), '--no-patch', '--no-fail'])
     assert rc == 0
@@ -383,7 +384,7 @@ def test_cli_quiet_suppresses_report(
     cache.mkdir()
     make_charm(cache / 'alpha', requirements=True)
 
-    async def pass_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async]
+    async def pass_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async]
         return runners.RunResult(
             repo=repo,
             runner=self.name,
@@ -393,7 +394,7 @@ def test_cli_quiet_suppresses_report(
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', pass_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', pass_run)
 
     rc = _run(['check', 'unit', '--charms-dir', str(cache), '--no-patch', '--quiet'])
     captured = capsys.readouterr()
@@ -409,7 +410,7 @@ def test_cli_quiet_reports_failure_to_stderr(
     cache.mkdir()
     make_charm(cache / 'alpha', requirements=True)
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', _fail_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', _fail_run)
 
     rc = _run(['check', 'unit', '--charms-dir', str(cache), '--no-patch', '--quiet'])
     captured = capsys.readouterr()
@@ -477,7 +478,7 @@ def test_cli_no_host_env_defaults_leaves_env_alone(
     monkeypatch.delenv('PYO3_USE_ABI3_FORWARD_COMPATIBILITY', raising=False)
     monkeypatch.delenv('TOX_OVERRIDE', raising=False)
 
-    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async]
+    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async]
         return runners.RunResult(
             repo=repo,
             runner=self.name,
@@ -487,7 +488,7 @@ def test_cli_no_host_env_defaults_leaves_env_alone(
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', fake_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', fake_run)
 
     rc = _run([
         'check',
@@ -507,7 +508,7 @@ def test_cli_save_writes_json(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib
     cache.mkdir()
     make_charm(cache / 'alpha', requirements=True)
 
-    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async] — async to satisfy Runner protocol
+    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async] — async to satisfy Runner protocol
         return runners.RunResult(
             repo=repo,
             runner=self.name,
@@ -517,7 +518,7 @@ def test_cli_save_writes_json(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', fake_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', fake_run)
     out = tmp_path / 'run.json'
 
     rc = _run([
@@ -547,7 +548,7 @@ def test_cli_save_bad_directory_fails_before_running(
     make_charm(cache / 'alpha', requirements=True)
     calls: list[str] = []
 
-    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async] — async to satisfy Runner protocol
+    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async] — async to satisfy Runner protocol
         calls.append(str(repo))
         return runners.RunResult(
             repo=repo,
@@ -558,7 +559,7 @@ def test_cli_save_bad_directory_fails_before_running(
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', fake_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', fake_run)
 
     rc = _run([
         'check',
@@ -582,7 +583,7 @@ def test_cli_save_failure_still_renders_report(
     cache.mkdir()
     make_charm(cache / 'alpha', requirements=True)
 
-    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async] — async to satisfy Runner protocol
+    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async] — async to satisfy Runner protocol
         return runners.RunResult(
             repo=repo,
             runner=self.name,
@@ -592,7 +593,7 @@ def test_cli_save_failure_still_renders_report(
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', fake_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', fake_run)
 
     def failing_save(*args: object, **kwargs: object) -> None:
         raise OSError('disk full')
@@ -614,7 +615,7 @@ def test_cli_save_failure_still_renders_report(
 
 
 def _fake_pass_runner(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async]
+    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async]
         return runners.RunResult(
             repo=repo,
             runner=self.name,
@@ -624,7 +625,7 @@ def _fake_pass_runner(monkeypatch: pytest.MonkeyPatch) -> None:
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', fake_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', fake_run)
 
 
 def test_cli_save_to_existing_directory_writes_timestamped(
@@ -720,6 +721,34 @@ def test_cli_reports_explicit_save_destination(
     assert rc == 0
     captured = capsys.readouterr()
     assert f'Saved 1 result to {out}' in captured.err
+
+
+@pytest.mark.parametrize(
+    ('args', 'expected'),
+    [([], '3.12'), (['--python', '3.10'], '3.10'), (['--python', 'host'], 'host')],
+)
+def test_cli_save_records_the_python_choice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, args: list[str], expected: str
+):
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    make_charm(cache / 'alpha', requirements=True)
+    _fake_pass_runner(monkeypatch)
+    monkeypatch.setattr(cli.python_select, 'discover', lambda: [(3, 10), (3, 12)])
+    out = tmp_path / 'run.json'
+
+    rc = _run([
+        'check',
+        'unit',
+        '--charms-dir',
+        str(cache),
+        '--no-patch',
+        '--save',
+        str(out),
+        *args,
+    ])
+    assert rc == 0
+    assert results.load(out).meta.python == expected
 
 
 def test_cli_reports_auto_save_dir_destination(
@@ -1138,6 +1167,65 @@ def test_available_backends_checks_the_program_not_the_whole_command(
     assert backends == ('tox',)
 
 
+# ---- --python ----------------------------------------------------------------
+
+
+def test_python_host_leaves_the_interpreter_alone(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(shutil, 'which', _installed('python3.12'))
+    assert cli._build_python_selector('host') is None
+
+
+def test_python_defaults_to_3_12(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(shutil, 'which', _installed('python3.10', 'python3.12', 'python3.14'))
+    selector = cli._build_python_selector(None)
+    assert selector is not None
+    assert selector.preferred == (3, 12)
+    assert selector.available == ((3, 10), (3, 12), (3, 14))
+
+
+def test_python_explicit_version(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(shutil, 'which', _installed('python3.10', 'python3.12'))
+    selector = cli._build_python_selector((3, 10))
+    assert selector is not None
+    assert selector.preferred == (3, 10)
+
+
+def test_python_explicit_version_not_installed_is_fatal(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(shutil, 'which', _installed('python3.12'))
+    with pytest.raises(SystemExit, match=r'python3\.10 not found'):
+        cli._build_python_selector((3, 10))
+
+
+def test_python_default_not_installed_falls_back_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setattr(shutil, 'which', _installed('python3.14'))
+    with caplog.at_level(logging.WARNING):
+        selector = cli._build_python_selector(None)
+    assert selector is not None
+    assert selector.available == ((3, 14),)
+    assert 'python3.12 not found on PATH' in caplog.text
+
+
+def test_python_nothing_installed_leaves_the_interpreter_alone(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setattr(shutil, 'which', _installed())
+    with caplog.at_level(logging.WARNING):
+        assert cli._build_python_selector(None) is None
+    assert 'no python3.Y executables' in caplog.text
+
+
+@pytest.mark.parametrize(('text', 'expected'), [('3.11', (3, 11)), ('host', 'host')])
+def test_python_choice_parses(text: str, expected: object):
+    assert cli._python_choice(text) == expected
+
+
+def test_python_choice_rejects_other_values():
+    with pytest.raises(argparse.ArgumentTypeError, match="or 'host'"):
+        cli._python_choice('python3.12')
+
+
 # ---- preflight: --patch git refs ---------------------------------------------
 
 _URL = 'https://github.com/canonical/operator'
@@ -1240,7 +1328,7 @@ def test_cli_no_preflight_skips_the_ref_check(
     fake = _ls_remote(2)
     monkeypatch.setattr(subprocess, 'run', fake)
 
-    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async] — async to satisfy Runner protocol
+    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async] — async to satisfy Runner protocol
         return runners.RunResult(
             repo=repo,
             runner=self.name,
@@ -1250,7 +1338,7 @@ def test_cli_no_preflight_skips_the_ref_check(
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', fake_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', fake_run)
 
     rc = _run([
         'check',
@@ -1405,7 +1493,7 @@ def test_cli_verbosity_includes_offender_list(
     cache.mkdir()
     make_charm(cache / 'alpha', requirements=True)
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', _fail_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', _fail_run)
 
     rc = _run([
         'check',
@@ -1429,7 +1517,7 @@ def test_cli_brief_is_the_default_rung(
     cache.mkdir()
     make_charm(cache / 'alpha', requirements=True)
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', _fail_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', _fail_run)
 
     argv = ['check', 'unit', '--charms-dir', str(cache), '--no-patch']
     assert _run(argv) == 1
@@ -1762,7 +1850,7 @@ def _fake_runner_by_name(
     """Fake ToxRunner.run whose status varies per charm; returns the call log."""
     calls: list[str] = []
 
-    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str):  # ruff: ignore[unused-async]
+    async def fake_run(self: tox.ToxRunner, repo: pathlib.Path, target: str, python: str | None):  # ruff: ignore[unused-async]
         calls.append(repo.name)
         status = statuses.get(repo.name, runners.RunStatus.PASSED)
         returncode = 0 if status is runners.RunStatus.PASSED else 1
@@ -1775,7 +1863,7 @@ def _fake_runner_by_name(
             duration_s=0.01,
         )
 
-    monkeypatch.setattr(tox.ToxRunner, 'run', fake_run)
+    monkeypatch.setattr(tox.ToxRunner, 'run_with_python', fake_run)
     return calls
 
 
