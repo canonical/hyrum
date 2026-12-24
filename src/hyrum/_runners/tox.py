@@ -77,6 +77,7 @@ class ToxRunner:
             )
 
         duration = time.monotonic() - started
+        # Before looking for tox's messages, since tox can colour its log prefix.
         output = base.strip_ansi(output)
         rc = proc.returncode
         if rc == 0:

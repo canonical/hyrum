@@ -197,7 +197,11 @@ _TOX_NO_ENV = b'ROOT: HandledError| provided environments not found in configura
     [
         (_TOX_NO_ENV, runners.RunStatus.NO_TARGET),
         # tox colours its log prefix on a terminal, or with FORCE_COLOR set.
-        (b'\x1b[31m' + _TOX_NO_ENV + b'\x1b[0m', runners.RunStatus.NO_TARGET),
+        (
+            b'\x1b[1m\x1b[35mROOT:\x1b[0m\x1b[31m HandledError| provided environments not found '
+            b'in configuration file:\nunit\x1b[0m\n',
+            runners.RunStatus.NO_TARGET,
+        ),
         (
             b"ROOT: HandledError| runner 'bogus' for environment 'unit' is not available "
             b'(plugin may not be installed)\n',
@@ -224,6 +228,12 @@ async def test_tox_runner_reads_the_output_when_rc_254(
             b'ROOT: install_deps> python -I -m pip install tox tox-uv\n'
             b'ERROR: No matching distribution found for tox\n'
             b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n',
+            runners.RunStatus.RUNNER_ERROR,
+        ),
+        # The same, with the colours that tox adds with FORCE_COLOR set.
+        (
+            b'\x1b[1m\x1b[35mROOT:\x1b[0m\x1b[31m exit 1 (0.83 seconds) /charm> '
+            b'python -I -m pip install tox tox-uv pid=1\x1b[0m\n',
             runners.RunStatus.RUNNER_ERROR,
         ),
         # It installed tox-uv, and then the charm's tests failed.
