@@ -325,6 +325,8 @@ def from_run_output(
         # The target never started, so there are no test results to mine. The
         # buffer has the launch error that the runner recorded for us, or tox's
         # own error, which can follow several lines about provisioning.
+        if _runners_base.TOX_PROVISION_FAILED_RE.search(combined):
+            return 'tox could not install its own requirements'
         tox_errors = _TOX_HANDLED_ERROR_RE.findall(combined)
         error = tox_errors[-1] if tox_errors else combined
         detail = error.decode('utf-8', 'replace').strip()

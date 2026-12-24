@@ -216,6 +216,41 @@ async def test_tox_runner_reads_the_output_when_rc_254(
     assert result.returncode == 254
 
 
+@pytest.mark.parametrize(
+    'output, status',
+    [
+        # tox couldn't install tox-uv, so the charm's environment never ran.
+        (
+            b'ROOT: install_deps> python -I -m pip install tox tox-uv\n'
+            b'ERROR: No matching distribution found for tox\n'
+            b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n',
+            runners.RunStatus.RUNNER_ERROR,
+        ),
+        # It installed tox-uv, and then the charm's tests failed.
+        (
+            b'ROOT: install_deps> python -I -m pip install tox tox-uv\n'
+            b'ROOT: provision> .tox/.tox/bin/python -P -m tox -e unit\n'
+            b'unit: commands[0]> pytest\n'
+            b'unit: exit 1 (0.02 seconds) /charm> pytest pid=1\n',
+            runners.RunStatus.FAILED,
+        ),
+        # The charm's own dependencies are what a patch changes, so not being able
+        # to install them is a result.
+        (
+            b'unit: install_deps> python -I -m pip install ops\n'
+            b'unit: exit 1 (0.82 seconds) /charm> python -I -m pip install ops pid=1\n',
+            runners.RunStatus.FAILED,
+        ),
+    ],
+)
+async def test_tox_runner_failure_to_install_requires_is_a_runner_error(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, output: bytes, status: runners.RunStatus
+):
+    spawner(FakeProc(returncode=1, stderr=output))
+    result = await runners.ToxRunner().run(tmp_path, 'unit')
+    assert result.status is status
+
+
 async def test_tox_runner_timeout_kills_process(tmp_path: pathlib.Path, spawner: SpawnerFactory):
     proc = FakeProc(raise_timeout=True)
     spawner(proc)

@@ -49,6 +49,12 @@ _TOX_NO_VENV_REDIRECT = 'tox.venv_redirect=false'
 _TOX_REQUIRES_TOX_UV = 'tox.requires+=tox-uv'
 _TOX_UV_RUNNER_RE = re.compile(r'^\s*runner\s*=\s*uv-venv', re.MULTILINE)
 
+# tox logs this when it can't install the packages in ``requires``, into the
+# environment that it provisions for them. It stops there, so the charm's own
+# environment never runs. It doesn't log this when the provisioned tox runs and
+# the charm's environment fails.
+TOX_PROVISION_FAILED_RE = re.compile(rb'^ROOT: exit -?\d+ ', re.MULTILINE)
+
 # Matches ANSI CSI escape sequences (the `ESC[…<final>` family pytest and
 # friends emit for colour). tox sets PY_COLORS=1 for its subprocesses and
 # charms hard-code the same in their tox.ini, so we can't reliably disable

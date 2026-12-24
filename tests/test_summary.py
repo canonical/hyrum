@@ -39,6 +39,15 @@ def test_runner_error_shows_toxs_error_rather_than_its_provisioning():
     )
 
 
+def test_runner_error_when_tox_cannot_install_its_requirements():
+    output = (
+        b'ROOT: install_deps> python -I -m pip install tox tox-uv\n'
+        b'ERROR: No matching distribution found for tox\n'
+        b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n'
+    )
+    assert _s(output, status='runner_error', rc=1) == 'tox could not install its own requirements'
+
+
 def test_no_target_status_returns_label():
     assert _s(status='no_target', rc=None) == 'target not present'
 

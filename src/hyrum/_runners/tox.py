@@ -83,7 +83,9 @@ class ToxRunner:
             status = base.RunStatus.PASSED
         elif rc == _TOX_HANDLED_ERROR_RETURNCODE and _TOX_NO_ENV in output:
             status = base.RunStatus.NO_TARGET
-        elif rc == _TOX_HANDLED_ERROR_RETURNCODE and _TOX_HANDLED_ERROR in output:
+        elif (
+            rc == _TOX_HANDLED_ERROR_RETURNCODE and _TOX_HANDLED_ERROR in output
+        ) or base.TOX_PROVISION_FAILED_RE.search(output):
             status = base.RunStatus.RUNNER_ERROR
         else:
             status = base.RunStatus.FAILED
