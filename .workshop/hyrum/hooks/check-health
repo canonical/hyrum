@@ -17,9 +17,9 @@ chmod 2775 /home/hyrum-check/.cache/hyrum
 # `hyrum-check` isn't in the `workshop` group. Nothing here sets that mode, so
 # check it.
 if ! sudo -u hyrum-check test -w /home/hyrum-check/.cache/hyrum; then
-    workshopctl set-health error
+    workshopctl set-health --code="cache-not-writable" error "the charm-check cache is not writable by hyrum-check"
 elif sudo -u hyrum-check test -x /home/workshop; then
-    workshopctl set-health error
+    workshopctl set-health --code="workshop-home-reachable" error "hyrum-check can reach the workshop user's home directory"
 else
     workshopctl set-health okay
 fi
