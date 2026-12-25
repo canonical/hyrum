@@ -51,9 +51,9 @@ _TOX_UV_RUNNER_RE = re.compile(r'^\s*runner\s*=\s*uv-venv', re.MULTILINE)
 
 # tox logs this when it can't install the packages in ``requires``, into the
 # environment that it provisions for them. It stops there, so the charm's own
-# environment never runs. It doesn't log this when the provisioned tox runs and
-# the charm's environment fails.
-TOX_PROVISION_FAILED_RE = re.compile(rb'^ROOT: exit -?\d+ ', re.MULTILINE)
+# environment never runs. With ``-v``, it logs an exit of 0 when they do install,
+# which has to be left out because the charm's environment can fail after that.
+TOX_PROVISION_FAILED_RE = re.compile(rb'^ROOT: exit -?[1-9]\d* ', re.MULTILINE)
 
 # Matches ANSI CSI escape sequences (the `ESC[…<final>` family pytest and
 # friends emit for colour). tox sets PY_COLORS=1 for its subprocesses and

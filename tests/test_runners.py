@@ -244,6 +244,12 @@ async def test_tox_runner_reads_the_output_when_rc_254(
             b'unit: exit 1 (0.02 seconds) /charm> pytest pid=1\n',
             runners.RunStatus.FAILED,
         ),
+        # The same with -v, where tox also logs that the install worked.
+        (
+            b'ROOT: exit 0 (1.95 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n'
+            b'unit: exit 1 (0.02 seconds) /charm> pytest pid=1\n',
+            runners.RunStatus.FAILED,
+        ),
         # The charm's own dependencies are what a patch changes, so not being able
         # to install them is a result.
         (
