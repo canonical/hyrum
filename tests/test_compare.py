@@ -503,16 +503,31 @@ def test_markdown_render_lists_failures_that_only_one_side_ran():
 
 
 def test_recheck_drops_changes_that_do_not_repeat():
-    base = [_o('alpha', 'failed'), _o('beta', 'passed'), _o('gamma', 'passed')]
-    cur = [_o('alpha', 'passed'), _o('beta', 'failed'), _o('gamma', 'failed')]
+    base = [
+        _o('alpha', 'failed'),
+        _o('beta', 'passed'),
+        _o('gamma', 'passed'),
+        _o('epsilon', 'failed'),
+    ]
+    cur = [
+        _o('alpha', 'passed'),
+        _o('beta', 'failed'),
+        _o('gamma', 'failed'),
+        _o('epsilon', 'passed'),
+    ]
     result = _compare.diff(base, cur)
-    # alpha's fix and beta's break don't happen again; gamma breaks again, and
-    # nothing about delta was run again.
-    again_base = [_o('alpha', 'failed'), _o('beta', 'passed'), _o('gamma', 'passed')]
-    again_cur = [_o('alpha', 'failed'), _o('beta', 'passed'), _o('gamma', 'failed')]
+    # alpha's fix and beta's break don't happen again. gamma breaks again, and
+    # epsilon is fixed again.
+    again_base = base
+    again_cur = [
+        _o('alpha', 'failed'),
+        _o('beta', 'passed'),
+        _o('gamma', 'failed'),
+        _o('epsilon', 'passed'),
+    ]
     rechecked = _compare.recheck(result, again_base, again_cur)
     assert rechecked.unrepeatable == ['/cache/alpha', '/cache/beta']
-    assert rechecked.resolved == []
+    assert rechecked.resolved == ['/cache/epsilon']
     assert rechecked.new_failures == ['/cache/gamma']
     # The pass rates are still those of the full runs.
     assert rechecked.current_pass_rate == result.current_pass_rate
