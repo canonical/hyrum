@@ -1246,7 +1246,8 @@ def _add_compare_subparser(
         help=(
             'Results of running both sides again, usually for only the charms that changed. '
             "A change the second runs don't repeat is listed as not repeated, rather than as "
-            'a failure or a fix, and does not count for --fail-on-regression.'
+            'a failure or a fix, and does not count for --fail-on-regression. A charm that '
+            "wasn't run again on both sides keeps its first result, with a warning."
         ),
     )
     parser.add_argument(
