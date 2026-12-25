@@ -188,10 +188,83 @@ async def test_tox_runner_strips_ansi_with_intermediate_bytes(
     assert result.output == b'beforeafter\n'
 
 
-async def test_tox_runner_no_target_when_rc_254(tmp_path: pathlib.Path, spawner: SpawnerFactory):
-    spawner(FakeProc(returncode=254))
+# What tox writes when it's asked for an environment that tox.ini doesn't have.
+_TOX_NO_ENV = b'ROOT: HandledError| provided environments not found in configuration file:\nunit\n'
+
+
+@pytest.mark.parametrize(
+    'output, status',
+    [
+        (_TOX_NO_ENV, runners.RunStatus.NO_TARGET),
+        # tox colours its log prefix on a terminal, or with FORCE_COLOR set.
+        (
+            b'\x1b[1m\x1b[35mROOT:\x1b[0m\x1b[31m HandledError| provided environments not found '
+            b'in configuration file:\nunit\x1b[0m\n',
+            runners.RunStatus.NO_TARGET,
+        ),
+        (
+            b"ROOT: HandledError| runner 'bogus' for environment 'unit' is not available "
+            b'(plugin may not be installed)\n',
+            runners.RunStatus.RUNNER_ERROR,
+        ),
+        # The charm's own command can exit with 254 too.
+        (b'unit: exit 254 (0.02 seconds) /charm> pytest\n', runners.RunStatus.FAILED),
+    ],
+)
+async def test_tox_runner_reads_the_output_when_rc_254(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, output: bytes, status: runners.RunStatus
+):
+    spawner(FakeProc(returncode=254, stderr=output))
     result = await runners.ToxRunner().run(tmp_path, 'unit')
-    assert result.status is runners.RunStatus.NO_TARGET
+    assert result.status is status
+    assert result.returncode == 254
+
+
+@pytest.mark.parametrize(
+    'output, status',
+    [
+        # tox couldn't install tox-uv, so the charm's environment never ran.
+        (
+            b'ROOT: install_deps> python -I -m pip install tox tox-uv\n'
+            b'ERROR: No matching distribution found for tox\n'
+            b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n',
+            runners.RunStatus.RUNNER_ERROR,
+        ),
+        # The same, with the colours that tox adds with FORCE_COLOR set.
+        (
+            b'\x1b[1m\x1b[35mROOT:\x1b[0m\x1b[31m exit 1 (0.83 seconds) /charm> '
+            b'python -I -m pip install tox tox-uv pid=1\x1b[0m\n',
+            runners.RunStatus.RUNNER_ERROR,
+        ),
+        # It installed tox-uv, and then the charm's tests failed.
+        (
+            b'ROOT: install_deps> python -I -m pip install tox tox-uv\n'
+            b'ROOT: provision> .tox/.tox/bin/python -P -m tox -e unit\n'
+            b'unit: commands[0]> pytest\n'
+            b'unit: exit 1 (0.02 seconds) /charm> pytest pid=1\n',
+            runners.RunStatus.FAILED,
+        ),
+        # The same with -v, where tox also logs that the install worked.
+        (
+            b'ROOT: exit 0 (1.95 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n'
+            b'unit: exit 1 (0.02 seconds) /charm> pytest pid=1\n',
+            runners.RunStatus.FAILED,
+        ),
+        # The charm's own dependencies are what a patch changes, so not being able
+        # to install them is a result.
+        (
+            b'unit: install_deps> python -I -m pip install ops\n'
+            b'unit: exit 1 (0.82 seconds) /charm> python -I -m pip install ops pid=1\n',
+            runners.RunStatus.FAILED,
+        ),
+    ],
+)
+async def test_tox_runner_failure_to_install_requires_is_a_runner_error(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, output: bytes, status: runners.RunStatus
+):
+    spawner(FakeProc(returncode=1, stderr=output))
+    result = await runners.ToxRunner().run(tmp_path, 'unit')
+    assert result.status is status
 
 
 async def test_tox_runner_timeout_kills_process(tmp_path: pathlib.Path, spawner: SpawnerFactory):
@@ -281,6 +354,53 @@ async def test_tox_runner_keeps_existing_tox_overrides(
     ]
 
 
+@pytest.mark.parametrize(
+    'tox_ini',
+    [
+        '[testenv]\nrunner = uv-venv-runner\n',
+        '[testenv:unit]\nrunner=uv-venv-lock-runner\n',
+        '[testenv]\nrunner =\n    uv-venv-runner\n',
+    ],
+)
+async def test_tox_runner_adds_tox_uv_for_a_uv_runner(
+    tmp_path: pathlib.Path,
+    spawner: SpawnerFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tox_ini: str,
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    (tmp_path / 'tox.ini').write_text(tox_ini)
+    fake = spawner(FakeProc(returncode=0))
+    await runners.ToxRunner().run(tmp_path, 'unit')
+    assert _tox_overrides(fake.kwargs[0]) == [
+        'tox.venv_redirect=false',
+        'tox.requires+=tox-uv',
+    ]
+
+
+@pytest.mark.parametrize(
+    'tox_ini',
+    [
+        '[testenv]\ninstall_command = pip install {opts} {packages}\n',
+        '[testenv]\n# runner = uv-venv-runner\n',
+        '[testenv]\nrunner = virtualenv\n',
+        # Not UTF-8, so it can't be decoded strictly.
+        b'[testenv]\ndescription = \xe9\n',
+    ],
+)
+async def test_tox_runner_leaves_other_charms_without_tox_uv(
+    tmp_path: pathlib.Path,
+    spawner: SpawnerFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    tox_ini: str | bytes,
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    (tmp_path / 'tox.ini').write_bytes(tox_ini if isinstance(tox_ini, bytes) else tox_ini.encode())
+    fake = spawner(FakeProc(returncode=0))
+    await runners.ToxRunner().run(tmp_path, 'unit')
+    assert _tox_overrides(fake.kwargs[0]) == ['tox.venv_redirect=false']
+
+
 # ---- MakeRunner --------------------------------------------------------------
 
 
@@ -310,6 +430,17 @@ async def test_make_runner_tells_a_nested_tox_not_to_write_a_venv_redirect(
     assert _tox_overrides(fake.kwargs[1]) == ['tox.venv_redirect=false']
 
 
+async def test_make_runner_adds_tox_uv_for_a_nested_tox(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv('TOX_OVERRIDE', raising=False)
+    (tmp_path / 'tox.ini').write_text('[testenv]\nrunner = uv-venv-runner\n')
+    fake = spawner(FakeProc(returncode=0), FakeProc(returncode=0))
+    await runners.MakeRunner().run(tmp_path, 'unit')
+    for kwargs in fake.kwargs[:2]:
+        assert 'tox.requires+=tox-uv' in _tox_overrides(kwargs)
+
+
 async def test_make_runner_no_target_via_probe(tmp_path: pathlib.Path, spawner: SpawnerFactory):
     spawner(FakeProc(returncode=2, stderr=b"make: *** No rule to make target 'unit'.  Stop.\n"))
     result = await runners.MakeRunner().run(tmp_path, 'unit')
@@ -325,6 +456,19 @@ async def test_make_runner_failure(tmp_path: pathlib.Path, spawner: SpawnerFacto
     )
     result = await runners.MakeRunner().run(tmp_path, 'unit')
     assert result.status is runners.RunStatus.FAILED
+
+
+async def test_make_runner_nested_tox_failure_to_install_requires_is_a_runner_error(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    output = (
+        b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n'
+        b'make: *** [Makefile:2: unit] Error 1\n'
+    )
+    spawner(FakeProc(returncode=1), FakeProc(returncode=2, stderr=output))
+    result = await runners.MakeRunner().run(tmp_path, 'unit')
+    assert result.status is runners.RunStatus.RUNNER_ERROR
+    assert result.returncode == 2
 
 
 async def test_make_runner_no_target_from_real_run_output(
@@ -445,7 +589,7 @@ async def test_auto_falls_back_to_make_when_tox_lacks_target(
     (tmp_path / 'Makefile').write_text('unit:\n\ttrue\n')
     # tox -e unit returns 254 (no env); make probe + real both succeed.
     spawner(
-        FakeProc(returncode=254),  # tox attempt
+        FakeProc(returncode=254, stderr=_TOX_NO_ENV),  # tox attempt
         FakeProc(returncode=0),  # make probe
         FakeProc(returncode=0),  # make real
     )
@@ -474,6 +618,22 @@ async def test_auto_falls_back_to_make_when_tox_cannot_launch(
     result = await runners.auto().run(tmp_path, 'unit')
     assert result.runner == 'make'
     assert result.status is runners.RunStatus.PASSED
+
+
+async def test_auto_keeps_toxs_failure_to_install_requires_when_make_calls_tox(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    (tmp_path / 'tox.ini').write_text('[tox]\n')
+    (tmp_path / 'Makefile').write_text('unit:\n\ttox -e unit\n')
+    output = b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n'
+    spawner(
+        FakeProc(returncode=1, stderr=output),
+        FakeProc(returncode=1),  # The ``make -nq`` probe: the target exists.
+        FakeProc(returncode=2, stderr=output + b'make: *** [Makefile:2: unit] Error 1\n'),
+    )
+    result = await runners.auto().run(tmp_path, 'unit')
+    assert result.runner == 'tox'
+    assert result.status is runners.RunStatus.RUNNER_ERROR
 
 
 async def test_auto_prefers_launch_failure_over_no_target(

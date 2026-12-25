@@ -81,7 +81,7 @@ class MakeRunner:
                 # Same pipe for both streams so the captured transcript keeps
                 # the order make and its recipes actually wrote in.
                 stderr=asyncio.subprocess.STDOUT,
-                env=base.subprocess_env(),
+                env=base.subprocess_env(repo),
                 # Its own process group, so a timeout or Ctrl-C can kill what it
                 # spawns as well -- see hyrum._process.
                 start_new_session=True,
@@ -108,6 +108,9 @@ class MakeRunner:
             status = base.RunStatus.PASSED
         elif _looks_like_missing_target(output):
             status = base.RunStatus.NO_TARGET
+        elif base.TOX_PROVISION_FAILED_RE.search(output):
+            # The recipe called tox, which stopped before it ran the charm's environment.
+            status = base.RunStatus.RUNNER_ERROR
         else:
             status = base.RunStatus.FAILED
         return base.RunResult(
@@ -131,7 +134,7 @@ class MakeRunner:
                 stderr=asyncio.subprocess.PIPE,
                 # make still runs ``+`` recipe lines under -n and -q, so a
                 # ``+tox`` recipe would run here too.
-                env=base.subprocess_env(),
+                env=base.subprocess_env(repo),
                 # Its own process group, so a timeout or Ctrl-C can kill what it
                 # spawns as well -- see hyrum._process.
                 start_new_session=True,
