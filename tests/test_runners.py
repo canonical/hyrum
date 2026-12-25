@@ -458,6 +458,19 @@ async def test_make_runner_failure(tmp_path: pathlib.Path, spawner: SpawnerFacto
     assert result.status is runners.RunStatus.FAILED
 
 
+async def test_make_runner_nested_tox_failure_to_install_requires_is_a_runner_error(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    output = (
+        b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n'
+        b'make: *** [Makefile:2: unit] Error 1\n'
+    )
+    spawner(FakeProc(returncode=1), FakeProc(returncode=2, stderr=output))
+    result = await runners.MakeRunner().run(tmp_path, 'unit')
+    assert result.status is runners.RunStatus.RUNNER_ERROR
+    assert result.returncode == 2
+
+
 async def test_make_runner_no_target_from_real_run_output(
     tmp_path: pathlib.Path, spawner: SpawnerFactory
 ):
@@ -605,6 +618,22 @@ async def test_auto_falls_back_to_make_when_tox_cannot_launch(
     result = await runners.auto().run(tmp_path, 'unit')
     assert result.runner == 'make'
     assert result.status is runners.RunStatus.PASSED
+
+
+async def test_auto_keeps_toxs_failure_to_install_requires_when_make_calls_tox(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    (tmp_path / 'tox.ini').write_text('[tox]\n')
+    (tmp_path / 'Makefile').write_text('unit:\n\ttox -e unit\n')
+    output = b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n'
+    spawner(
+        FakeProc(returncode=1, stderr=output),
+        FakeProc(returncode=1),  # The ``make -nq`` probe: the target exists.
+        FakeProc(returncode=2, stderr=output + b'make: *** [Makefile:2: unit] Error 1\n'),
+    )
+    result = await runners.auto().run(tmp_path, 'unit')
+    assert result.runner == 'tox'
+    assert result.status is runners.RunStatus.RUNNER_ERROR
 
 
 async def test_auto_prefers_launch_failure_over_no_target(

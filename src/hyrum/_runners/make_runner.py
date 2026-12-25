@@ -108,6 +108,9 @@ class MakeRunner:
             status = base.RunStatus.PASSED
         elif _looks_like_missing_target(output):
             status = base.RunStatus.NO_TARGET
+        elif base.TOX_PROVISION_FAILED_RE.search(output):
+            # The recipe called tox, which stopped before it ran the charm's environment.
+            status = base.RunStatus.RUNNER_ERROR
         else:
             status = base.RunStatus.FAILED
         return base.RunResult(
