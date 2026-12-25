@@ -218,19 +218,31 @@ Remove the build output a `check` run leaves in each charm — `.tox`, `.venv`, 
 hyrum compare [OPTIONS] BASELINE CURRENT
 ```
 
-Diff two saved results files at the status level: which charms newly fail, which are resolved, and which newly error. `BASELINE` and `CURRENT` are paths to JSON files written by `hyrum check` (see [Output reference](output)).
+Diff two saved results files at the status level: which charms newly fail, which no longer resolve their dependencies, which are resolved, and which newly error. `BASELINE` and `CURRENT` are paths to JSON files written by `hyrum check` (see [Output reference](output)).
 
 Charms are matched by their path relative to the charms directory, so two runs from different hosts or checkouts still compare charm-for-charm. A charm present in only one of the runs is reported as absent rather than as a change. If the two files record different targets, hyrum prints a warning to stderr and compares them anyway.
 
 ### Options
 
 `--fail-on-regression / --no-fail-on-regression`
-: Exit non-zero if there are any new failures or new errors relative to the baseline.
+: Exit non-zero if there are any new failures, charms whose dependencies no longer resolve, or new errors relative to the baseline. A change that `--recheck` doesn't repeat does not count.
 : Default: `--no-fail-on-regression`
+
+`--recheck BASELINE CURRENT`
+: Results files from running both sides again, usually for only the charms that changed, and ideally on the same machine. A charm that got worse or better, but didn't do the same in the second runs, is reported as not repeated, rather than as a failure or a fix. That includes a charm that failed on both sides the second time, since it can fail without the change. A charm that is missing from either of the second runs, or was skipped in it, keeps its first result, and hyrum prints a warning to stderr that names it. So does a charm that hyrum couldn't run, because tox didn't start or updating the lock file timed out, for example. Hyrum also warns if a second run has a different target or patch from the first, which can mean that the two files are in the wrong order. The pass rates are still those of `BASELINE` and `CURRENT`.
+: Default: (not set)
+
+`--fixes PATH`
+: A JSON object from charm (as in the comparison) to a list of pull requests that may fix it, each an object with a `url` and, optionally, a `state`. With `--format markdown`, the tables of charms that got worse get a column linking them. If a charm is in neither run, hyrum prints a warning to stderr.
+: Default: (not set)
+
+`--title TEXT`
+: The heading of the `markdown` document.
+: Default: `hyrum run comparison (TARGET)`
 
 `--format {text,markdown,json}`
 : `text`: the styled status-level summary, preceded by a line of metadata for each run.
-: `markdown`: a document with a pass-rate paragraph, a list per change category, and a table with one row per non-passing charm, including each run's failure summary. Suitable for pasting into an issue or pull request.
+: `markdown`: a document with a pass-rate paragraph, a table per change category with each run's failure summary, and the charms that fail the same way in both runs folded away at the end. Suitable for pasting into an issue or pull request.
 : `json`: the same diff as a machine-readable object, carrying both runs' metadata, the per-category charm lists, and the pass-rate counts. Versioned separately from the saved-results format. See [Output reference](output).
 : Default: `text`
 

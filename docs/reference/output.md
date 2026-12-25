@@ -186,7 +186,7 @@ The file is written to a temporary name and then renamed, so an interrupted save
 Baseline: baseline.json — saved 2026-07-28T08:47:45Z, target unit, patch none
 Current: current.json — saved 2026-07-28T08:47:45Z, target unit, patch ops @ https://github.com/canonical/operator@main
 
-Pass rate: 67.0% (was 67.0%) delta +0.0 pts (1 new failure, 1 resolved)
+Pass rate: 67.0% (was 67.0%) delta +0.0 pts (1 new failure, 0 unresolvable, 0 new errors, 1 resolved)
 
 NEW FAILURES
 
@@ -197,43 +197,52 @@ RESOLVED
   canonical/hardware-observer-operator
 ```
 
-Three categories are reported:
+These categories are reported:
 
 `New failures`
-: Charms that passed in the baseline and failed in the current run.
+: Charms that passed in the baseline and failed in the current run, other than those whose dependencies didn't resolve.
+
+`Dependencies don't resolve`
+: Charms that passed in the baseline and whose dependencies didn't resolve in the current run, so their tests didn't run. This is a break when the charm allows the new version of the patched package, and noise when one of its dependencies pins an exact version of it.
 
 `Resolved`
 : Charms that failed in the baseline and passed in the current run.
 
 `New errors`
-: Charms that ended as `patcher_error`, `runner_error`, or `timeout` in the current run without having done so in the baseline.
+: Charms that ended as `patcher_error`, `runner_error`, or `timeout` in the current run without having done so in the baseline. A charm that passed in the baseline and is now a `patcher_error` because nothing satisfied its requirements when it was locked again is under `Dependencies don't resolve` instead.
 
-If none of the three has any entries, hyrum prints `No changes between runs.` instead.
+`Not repeated when re-run`
+: With `--recheck`, charms that got worse or better, but didn't do the same when both sides were run again. These are left out of the other categories. A charm that got worse both times is not listed here, even if the kind of failure differed: it stays in its category from the first runs.
 
-With `--format markdown`, the same diff is rendered as a document with a pass-rate paragraph, one list per category, and a table with one row per charm that did not pass in either run:
+If none of these has any entries, hyrum prints `No changes between runs.` instead.
+
+With `--format markdown`, the same diff is rendered as a document with a pass-rate paragraph and a table per category. Charms that failed in both runs, but differently, or that failed in one and weren't run in the other, are under `Other changes`. Charms that fail the same way in both runs are folded into a `<details>` block at the end, with a single column:
 
 ```markdown
 # hyrum run comparison (unit)
 
-Baseline pass rate: **67.0%** (2/3). Current pass rate: **67.0%** (2/3). 1 new failure, 1 resolved, 0 new errors.
+Baseline pass rate: **67.0%** (2/3). Current pass rate: **67.0%** (2/3). 1 new failure, 0 unresolvable, 0 new errors, 1 resolved.
 
 ## New failures
-
-- canonical/charm-apt-mirror
 
 | Charm | Baseline | Current |
 | --- | --- | --- |
 | canonical/charm-apt-mirror | passed | failed: 1 failed, 40 passed |
+
+## Resolved
+
+| Charm | Baseline | Current |
+| --- | --- | --- |
 | canonical/hardware-observer-operator | failed: 3 failed, 102 passed | passed |
 ```
 
-A cell reads `_absent_` when the charm is missing from that run, and `same` when the current run's cell would be identical to the baseline's.
+A cell reads `_absent_` when the charm is missing from that run. Before two failures are compared, the parts that differ from run to run without meaning anything are removed: the names of temporary directories, and uv's progress lines when it fetches a git source. The tables show the original text, from the current run where the two are folded together.
 
 With `--format json`, the same diff is printed as a machine-readable object, carrying both runs' metadata alongside the counts the other formats render:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "baseline": {
     "path": "baseline.json",
     "meta": {
@@ -258,6 +267,7 @@ With `--format json`, the same diff is printed as a machine-readable object, car
     "new_failures": ["canonical/charm-apt-mirror"],
     "resolved": [],
     "new_errors": [],
+    "new_unresolvable": [],
     "only_in_baseline": [],
     "only_in_current": [],
     "common": 2,
@@ -267,13 +277,14 @@ With `--format json`, the same diff is printed as a machine-readable object, car
     "baseline_ran": 2,
     "current_passed": 0,
     "current_ran": 2,
+    "unrepeatable": [],
     "disjoint": false
   }
 }
 ```
 
 `version`
-: Schema version of this payload, independent of the saved-results `version`. It is bumped when the shape changes incompatibly, so a script can tell which contract it is reading.
+: Schema version of this payload, independent of the saved-results `version`. It is bumped when the shape changes incompatibly, so a script can tell which contract it is reading. Version 2 moved charms whose dependencies stopped resolving from `new_failures` and `new_errors` to `new_unresolvable`, and added `unrepeatable`.
 
 `only_in_baseline` / `only_in_current`
 : Charms present in one run and not the other. These are reported rather than counted as changes, and never trip `--fail-on-regression`.

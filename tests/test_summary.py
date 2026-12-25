@@ -81,6 +81,19 @@ def test_uv_resolver_failure():
     assert 'uv resolve' in out
 
 
+def test_poetry_resolver_failure_says_poetry():
+    # Poetry's explanation has "Because ... depends on" lines too, which would
+    # otherwise be labelled as uv's.
+    stdout = (
+        b'Because charmed-service-mesh-helpers (0.5.0) depends on ops (>=2.5,<3.0)\n'
+        b' and no versions of charmed-service-mesh-helpers match >0.5.0,<0.6.0, ...\n'
+        b'So, because minio-operator depends on both ops (3.10.0) @ git+https://github.com/'
+        b'canonical/operator@main and charmed-service-mesh-helpers (^0.5.0), version solving '
+        b'failed.\n'
+    )
+    assert _s(stdout=stdout) == 'poetry resolve: version solving failed'
+
+
 def test_collection_error_path_included():
     stdout = b"ERROR collecting tests/unit/test_tls_manager.py\nKeyError: 'log_on_error'\n"
     out = _s(stdout=stdout)

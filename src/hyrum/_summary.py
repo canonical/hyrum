@@ -150,6 +150,12 @@ _RESOLVER_PATTERNS: tuple[tuple[re.Pattern[bytes], str], ...] = (
         ),
         'uv resolve: failed to resolve dependencies',
     ),
+    # Before uv's "Because ... depends on", which Poetry's solver prints too
+    # (canonical/hyrum#225). Poetry ends its explanation with this.
+    (
+        re.compile(rb'version \s solving \s failed', re.VERBOSE),
+        'poetry resolve: version solving failed',
+    ),
     (
         re.compile(rb'Because [^\n]* depends \s on [^\n]*', re.VERBOSE),
         'uv resolve: dependency conflict',
