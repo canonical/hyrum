@@ -197,10 +197,21 @@ def diff(baseline: list[pool.Outcome], current: list[pool.Outcome]) -> CompareRe
 
 
 def rerun_charms(baseline: Sequence[pool.Outcome], current: Sequence[pool.Outcome]) -> set[str]:
-    """Return the charms that a second run of both sides ran again on each side."""
-    return {str(o.repo) for o in baseline if o.status != 'skipped'} & {
-        str(o.repo) for o in current if o.status != 'skipped'
-    }
+    """Return the charms that a second run of both sides ran again on each side.
+
+    A `runner_error`, or a `patcher_error` that isn't about the charm's
+    dependencies, says nothing about the charm, so it doesn't count. `no_target`
+    does: a charm that has no target both times didn't break.
+    """
+
+    def rerun(outcomes: Sequence[pool.Outcome]) -> set[str]:
+        return {
+            str(o.repo)
+            for o in outcomes
+            if o.status in _RAN_STATUSES or o.status == 'no_target' or is_unresolvable(o)
+        }
+
+    return rerun(baseline) & rerun(current)
 
 
 def recheck(
@@ -219,7 +230,7 @@ def recheck(
     timed out the other, and stays where the first runs put it. A charm that
     wasn't run again, on either side, keeps its first result. That includes
     one that was skipped, which is how a run with `--repo` saves the charms
-    that don't match.
+    that don't match, and one that hyrum couldn't run (see `rerun_charms`).
 
     The pass rates are still those of the first runs, which ran every charm.
     """

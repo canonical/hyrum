@@ -9,8 +9,10 @@ from hyrum import _compare, _summary
 from hyrum import _pool as pool
 
 
-def _o(name: str, status: str, summary: str = '') -> pool.Outcome:
-    return pool.Outcome(repo=pathlib.Path(f'/cache/{name}'), status=status, summary=summary)
+def _o(name: str, status: str, summary: str = '', error: str = '') -> pool.Outcome:
+    return pool.Outcome(
+        repo=pathlib.Path(f'/cache/{name}'), status=status, summary=summary, error=error
+    )
 
 
 def test_diff_new_failure_detected():
@@ -557,6 +559,43 @@ def test_recheck_keeps_charms_that_were_skipped_the_second_time(again_base: str,
     rechecked = _compare.recheck(result, [_o('alpha', again_base)], [_o('alpha', again_cur)])
     assert rechecked.new_failures == ['/cache/alpha']
     assert rechecked.unrepeatable == []
+
+
+_RUNNER_ERROR = _o('alpha', 'runner_error', error='could not launch tox')
+_LOCK_TIMEOUT = _o('alpha', 'patcher_error', error='uv lock timed out after 600s')
+_NO_SOLUTION = _o('alpha', 'patcher_error', error='uv lock failed: No solution found')
+
+
+@pytest.mark.parametrize('error', [_RUNNER_ERROR, _LOCK_TIMEOUT])
+@pytest.mark.parametrize('side', ['baseline', 'current', 'both'])
+def test_recheck_keeps_charms_that_hyrum_could_not_run_again(error: pool.Outcome, side: str):
+    passed = _o('alpha', 'passed')
+    again_base = passed if side == 'current' else error
+    again_cur = passed if side == 'baseline' else error
+    assert _compare.rerun_charms([again_base], [again_cur]) == set()
+    broken = _compare.diff([passed], [_o('alpha', 'failed')])
+    rechecked = _compare.recheck(broken, [again_base], [again_cur])
+    assert rechecked.new_failures == ['/cache/alpha']
+    assert rechecked.unrepeatable == []
+
+
+def test_recheck_drops_a_break_when_neither_side_resolves_the_second_time():
+    broken = _compare.diff([_o('alpha', 'passed')], [_NO_SOLUTION])
+    assert broken.new_unresolvable == ['/cache/alpha']
+    rechecked = _compare.recheck(broken, [_NO_SOLUTION], [_NO_SOLUTION])
+    assert rechecked.regressions == []
+    assert rechecked.unrepeatable == ['/cache/alpha']
+
+
+def test_recheck_drops_an_error_in_a_charm_without_the_target():
+    # The first current run couldn't fetch a dependency, so it never found out
+    # that the charm doesn't have the target.
+    no_target = _o('alpha', 'no_target')
+    result = _compare.diff([no_target], [_LOCK_TIMEOUT])
+    assert result.new_errors == ['/cache/alpha']
+    rechecked = _compare.recheck(result, [no_target], [no_target])
+    assert rechecked.regressions == []
+    assert rechecked.unrepeatable == ['/cache/alpha']
 
 
 def test_markdown_render_shows_the_second_runs_of_unrepeated_changes():
