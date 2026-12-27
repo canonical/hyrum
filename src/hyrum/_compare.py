@@ -202,6 +202,10 @@ def rerun_charms(baseline: Sequence[pool.Outcome], current: Sequence[pool.Outcom
     A `runner_error`, or a `patcher_error` that isn't about the charm's
     dependencies, says nothing about the charm, so it doesn't count. `no_target`
     does: a charm that has no target both times didn't break.
+
+    A charm whose tests failed on the current side doesn't count if its
+    dependencies didn't resolve on the baseline side. The baseline's tests never
+    ran, so they can't show that the charm fails without the change.
     """
 
     def rerun(outcomes: Sequence[pool.Outcome]) -> set[str]:
@@ -211,7 +215,13 @@ def rerun_charms(baseline: Sequence[pool.Outcome], current: Sequence[pool.Outcom
             if o.status in _RAN_STATUSES or o.status == 'no_target' or is_unresolvable(o)
         }
 
-    return rerun(baseline) & rerun(current)
+    baseline_unresolvable = {str(o.repo) for o in baseline if is_unresolvable(o)}
+    current_failed = {
+        str(o.repo)
+        for o in current
+        if o.status in {'failed', 'timeout'} and not is_unresolvable(o)
+    }
+    return (rerun(baseline) & rerun(current)) - (baseline_unresolvable & current_failed)
 
 
 def recheck(

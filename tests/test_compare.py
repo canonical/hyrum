@@ -602,6 +602,28 @@ def test_recheck_drops_a_break_when_neither_side_resolves_the_second_time():
     assert rechecked.unrepeatable == ['/cache/alpha']
 
 
+@pytest.mark.parametrize(
+    'again_base', [_NO_SOLUTION, _o('alpha', 'failed', summary='uv resolve: no solution')]
+)
+@pytest.mark.parametrize('again_cur', ['failed', 'timeout'])
+def test_recheck_keeps_a_break_when_only_the_baseline_does_not_resolve(
+    again_base: pool.Outcome, again_cur: str
+):
+    broken = _compare.diff([_o('alpha', 'passed')], [_o('alpha', 'failed')])
+    again = ([again_base], [_o('alpha', again_cur)])
+    assert _compare.rerun_charms(*again) == set()
+    rechecked = _compare.recheck(broken, *again)
+    assert rechecked.new_failures == ['/cache/alpha']
+    assert rechecked.unrepeatable == []
+
+
+def test_recheck_drops_a_break_that_passes_when_the_baseline_does_not_resolve():
+    broken = _compare.diff([_o('alpha', 'passed')], [_o('alpha', 'failed')])
+    rechecked = _compare.recheck(broken, [_NO_SOLUTION], [_o('alpha', 'passed')])
+    assert rechecked.regressions == []
+    assert rechecked.unrepeatable == ['/cache/alpha']
+
+
 def test_recheck_drops_an_error_in_a_charm_without_the_target():
     # The first current run couldn't fetch a dependency, so it never found out
     # that the charm doesn't have the target.
