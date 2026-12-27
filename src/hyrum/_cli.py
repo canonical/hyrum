@@ -1212,7 +1212,9 @@ def _add_compare_subparser(
         default=False,
         help=(
             'Exit 1 on any regression: a charm that passed in the baseline now '
-            'fails, or hits a new timeout or patcher error. Charms present in '
+            'fails, its dependencies no longer resolve, or it hits a new timeout or '
+            'patcher error. Changes that --recheck shows are not repeated never '
+            'count. Charms present in '
             'only one of the runs never count as regressions; if the two runs '
             'share no charms at all the gate cannot be evaluated and hyrum '
             'exits 2. [default: disabled]'
@@ -1224,9 +1226,38 @@ def _add_compare_subparser(
         choices=['text', 'markdown', 'json'],
         default='text',
         help=(
-            'text: the styled status-level summary. markdown: a table with one row '
-            'per non-passing charm and a per-run failure summary. json: the same diff '
-            "as a machine-readable object, with both runs' metadata. [default: text]"
+            'text: the styled status-level summary. markdown: a table for each kind of '
+            'change, with a per-run failure summary, and the charms that fail the same '
+            'way in both runs folded away. json: the same diff as a machine-readable '
+            "object, with both runs' metadata. [default: text]"
+        ),
+    )
+    parser.add_argument(
+        '--title',
+        default=None,
+        help='The heading of the markdown. [default: hyrum run comparison (TARGET)]',
+    )
+    parser.add_argument(
+        '--recheck',
+        nargs=2,
+        type=pathlib.Path,
+        default=None,
+        metavar=('BASELINE', 'CURRENT'),
+        help=(
+            'Results of running both sides again, usually for only the charms that changed. '
+            "A change the second runs don't repeat is listed as not repeated, rather than as "
+            'a failure or a fix, and does not count for --fail-on-regression. A charm that '
+            "wasn't run again on both sides keeps its first result, with a warning."
+        ),
+    )
+    parser.add_argument(
+        '--fixes',
+        type=pathlib.Path,
+        default=None,
+        metavar='PATH',
+        help=(
+            'A JSON object from charm to a list of pull requests ({"url": ..., "state": ...}) '
+            'that may fix it, shown in the markdown beside the charms that got worse.'
         ),
     )
     parser.set_defaults(func=_run_compare)
@@ -1715,6 +1746,39 @@ def _describe_run(label: str, path: pathlib.Path, meta: _results.RunMeta) -> str
     return f'{prefix} — {summary}' if summary else prefix
 
 
+def _warn(message: str) -> None:
+    print(f'hyrum: warning: {message}', file=sys.stderr)
+
+
+def _warn_about_recheck(
+    first: Sequence[_results.RunResults],
+    second: Sequence[_results.RunResults],
+    changed: Sequence[str],
+) -> None:
+    """Warn if the `--recheck` files don't look like a second run of each side.
+
+    Files given in the wrong order make every real change look like one that
+    didn't repeat, so a gate would pass.
+    """
+    for label, one, two in zip(('baseline', 'current'), first, second, strict=True):
+        for field in ('target', 'patcher'):
+            before, after = getattr(one.meta, field), getattr(two.meta, field)
+            # Files from older versions of hyrum don't have these.
+            if before and after and before != after:
+                name = 'patch' if field == 'patcher' else field
+                _warn(
+                    f'the second {label} run has a different {name}: '
+                    f'the first had {before!r}, the second had {after!r}'
+                )
+    rerun = _compare.rerun_charms(second[0].outcomes, second[1].outcomes)
+    missing = [charm for charm in changed if charm not in rerun]
+    if missing:
+        _warn(
+            'these charms changed but were not run again on both sides, so they keep '
+            f'their first result: {", ".join(missing)}'
+        )
+
+
 def _run_compare(args: argparse.Namespace) -> int:
     try:
         baseline = _results.load(args.baseline)
@@ -1736,7 +1800,30 @@ def _run_compare(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
 
+    again: tuple[_results.RunResults, _results.RunResults] | None = None
+    rechecked: tuple[list[pool.Outcome], list[pool.Outcome]] | None = None
+    fixes: dict[str, list[_compare.Fix]] | None = None
+    try:
+        if args.recheck is not None:
+            again = (_results.load(args.recheck[0]), _results.load(args.recheck[1]))
+            rechecked = (again[0].outcomes, again[1].outcomes)
+        if args.fixes is not None:
+            fixes = _compare.load_fixes(json.loads(args.fixes.read_text()))
+    except (OSError, ValueError) as exc:
+        print(f'hyrum: error: {exc}', file=sys.stderr)
+        return 2
+
     result = _compare.diff(baseline.outcomes, current.outcomes)
+    if again is not None and rechecked is not None:
+        _warn_about_recheck(
+            (baseline, current), again, sorted({*result.regressions, *result.resolved})
+        )
+        result = _compare.recheck(result, *rechecked)
+    if fixes is not None:
+        known = {str(o.repo) for o in (*baseline.outcomes, *current.outcomes)}
+        unknown = sorted(set(fixes) - known)
+        if unknown:
+            _warn(f'the fixes file has charms that are in neither run: {", ".join(unknown)}')
     if result.disjoint:
         print(
             'hyrum: warning: the two runs have no charms in common — were they '
@@ -1763,8 +1850,17 @@ def _run_compare(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2))
     elif args.output_format == 'markdown':
         target = current.meta.target or baseline.meta.target
-        title = f'hyrum run comparison ({target})' if target else 'hyrum run comparison'
-        _compare.render_markdown(baseline.outcomes, current.outcomes, result, title=title)
+        title = args.title or (
+            f'hyrum run comparison ({target})' if target else 'hyrum run comparison'
+        )
+        _compare.render_markdown(
+            baseline.outcomes,
+            current.outcomes,
+            result,
+            title=title,
+            rechecked=rechecked,
+            fixes=fixes,
+        )
     else:
         print(_describe_run('Baseline', args.baseline, baseline.meta))
         print(_describe_run('Current', args.current, current.meta))
@@ -1776,7 +1872,7 @@ def _run_compare(args: argparse.Namespace) -> int:
             # The gate cannot be evaluated over runs with no charms in common;
             # exiting 0 would green-light a meaningless comparison.
             return 2
-        if result.new_failures or result.new_errors:
+        if result.regressions:
             return 1
     return 0
 

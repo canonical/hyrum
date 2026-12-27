@@ -61,7 +61,7 @@ To run a patched check against only the charms that passed in the baseline, see 
 Baseline: baseline.json — saved 2026-07-28T08:47:45Z, target unit, patch none
 Current: patched.json — saved 2026-07-28T09:31:02Z, target unit, patch ops @ canonical:fix/my-change
 
-Pass rate: 64.0% (was 67.0%) delta -3.0 pts (4 new failures, 1 resolved)
+Pass rate: 64.0% (was 67.0%) delta -3.0 pts (4 new failures, 0 unresolvable, 0 new errors, 1 resolved)
 
 NEW FAILURES
 
@@ -69,13 +69,13 @@ NEW FAILURES
   ...
 ```
 
-The charms under `NEW FAILURES` are the ones to investigate: they passed on their pinned dependencies and fail with the patch applied. `NEW ERRORS` lists charms that newly ended as `patcher_error`, `runner_error`, or `timeout`, which usually points at an infrastructure problem rather than a regression. Charms that fail in both runs do not appear at all.
+The charms under `NEW FAILURES` are the ones to investigate: they passed on their pinned dependencies and fail with the patch applied. `DEPENDENCIES DON'T RESOLVE` lists charms that passed, but whose dependencies can't be resolved with the patch applied, so their tests didn't run. Check whether the charm itself rules out the new version, or one of its dependencies pins an exact one. `NEW ERRORS` lists other charms that newly ended as `patcher_error`, `runner_error`, or `timeout`, which usually points at an infrastructure problem rather than a regression. Charms that fail in both runs do not appear at all.
 
 Charms are matched by their path relative to the charms directory, so a baseline saved on one machine can be compared against a run from another.
 
 ## Gate a script or CI job on regressions
 
-`hyrum compare --fail-on-regression` exits non-zero when there are new failures or new errors:
+`hyrum compare --fail-on-regression` exits non-zero when there are new failures, charms whose dependencies no longer resolve, or new errors:
 
 ```text
 hyrum check unit --patch 'ops @ canonical:main' --save current.json --no-fail
@@ -86,13 +86,23 @@ Passing `--no-fail` to the check step keeps the run's own pre-existing failures 
 
 ## Produce a report to share
 
-`--format markdown` renders the diff as a document with a pass-rate summary, a list per category, and a table of every non-passing charm with a one-line reason for each run:
+`--format markdown` renders the diff as a document with a pass-rate summary, and a table for each category with a one-line reason for each run. The charms that fail the same way in both runs are folded away at the end:
 
 ```text
 hyrum compare baseline.json current.json --format markdown > report.md
 ```
 
 Paste the result into an issue or a pull request on the dependency you are testing.
+
+Some of the changes might come from a flaky test, or from running the two sides on different machines. To find those, run both sides again for every charm that changed, on one machine, and pass the results to `--recheck`:
+
+```text
+hyrum check unit --no-patch --repo '^(charm-apt-mirror|hardware-observer-operator)$' --save baseline-again.json --no-fail
+hyrum check unit --patch 'ops @ canonical:fix/my-change' --repo '^(charm-apt-mirror|hardware-observer-operator)$' --save patched-again.json --no-fail
+hyrum compare baseline.json patched.json --recheck baseline-again.json patched-again.json --format markdown > report.md
+```
+
+The changes that don't happen again are in a table of their own, and `--fail-on-regression` doesn't count them.
 
 ## Turn saving off
 
