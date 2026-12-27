@@ -21,6 +21,33 @@ def test_timeout_status_returns_timed_out():
     assert _s(status='timeout', rc=None) == 'timed out'
 
 
+def test_runner_error_shows_the_launch_error():
+    assert _s(b"could not run 'tox': not found", status='runner_error', rc=None) == (
+        "could not run 'tox': not found"
+    )
+
+
+def test_runner_error_shows_toxs_error_rather_than_its_provisioning():
+    output = (
+        b'ROOT: will run in automatically provisioned tox, host /usr/bin/python3 is missing '
+        b'[requires (has)]: tox-uv>=1\n'
+        b"ROOT: install_deps> python -I -m pip install tox 'tox-uv>=1'\n"
+        b"ROOT: HandledError| runner 'bogus' for environment 'unit' is not available\n"
+    )
+    assert _s(output, status='runner_error', rc=254) == (
+        "runner 'bogus' for environment 'unit' is not available"
+    )
+
+
+def test_runner_error_when_tox_cannot_install_its_requirements():
+    output = (
+        b'ROOT: install_deps> python -I -m pip install tox tox-uv\n'
+        b'ERROR: No matching distribution found for tox\n'
+        b'ROOT: exit 1 (0.83 seconds) /charm> python -I -m pip install tox tox-uv pid=1\n'
+    )
+    assert _s(output, status='runner_error', rc=1) == 'tox could not install its own requirements'
+
+
 def test_no_target_status_returns_label():
     assert _s(status='no_target', rc=None) == 'target not present'
 

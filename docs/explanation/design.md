@@ -37,9 +37,9 @@ Patching a charm means rewriting its working tree, so two runs over one charms d
 
 - A pre-pool skip (filtered out before patching): `status='skipped'`.
 - A patcher failure: `status='patcher_error'` with the error message in `outcome.error`.
-- A runner result (pass, fail, no-target, timeout, or a runner that could not be launched): status from `RunStatus`.
+- A runner result (pass, fail, no-target, timeout, or a runner that could not be launched or stopped before the target): status from `RunStatus`.
 
-The distinction between the infrastructure statuses and `failed` is important: `patcher_error` means hyrum could not apply the patch, and `runner_error` means tox or make itself could not be launched. A `failed` outcome means the charm's own tests reported failure. Mixing these together would make the "N charms broke" count misleading.
+The distinction between the infrastructure statuses and `failed` is important: `patcher_error` means hyrum could not apply the patch, and `runner_error` means tox or make itself could not be launched, or that tox stopped before it ran the environment. A `failed` outcome means the charm's own tests reported failure. Mixing these together would make the "N charms broke" count misleading.
 
 Attribution only works if each layer reports its own faults, so the runners catch `OSError` on launch and return a `runner_error` result rather than letting the exception escape into the pool, where it would have been recorded against the patcher. The pool's catch-all therefore blames neither layer: it says only that the error was unexpected.
 
