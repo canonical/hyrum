@@ -47,9 +47,23 @@ def test_has_runnable_target_with_makefile(charm_cache: pathlib.Path):
     assert filters.has_runnable_target(repo) is None
 
 
-def test_has_runnable_target_with_neither(charm_cache: pathlib.Path):
+def test_has_runnable_target_with_tox_toml(charm_cache: pathlib.Path):
     repo = make_charm(charm_cache / 'a', tox=False)
-    assert filters.has_runnable_target(repo) == 'no tox.ini or Makefile'
+    (repo / 'tox.toml').write_text('[env.unit]\n')
+    assert filters.has_runnable_target(repo) is None
+
+
+def test_has_runnable_target_with_tool_tox_in_pyproject(charm_cache: pathlib.Path):
+    repo = make_charm(charm_cache / 'a', tox=False)
+    with (repo / 'pyproject.toml').open('a') as f:
+        f.write('\n[tool.tox.env.unit]\n')
+    assert filters.has_runnable_target(repo) is None
+
+
+def test_has_runnable_target_with_neither(charm_cache: pathlib.Path):
+    # make_charm writes a pyproject.toml, but without a [tool.tox] table.
+    repo = make_charm(charm_cache / 'a', tox=False)
+    assert filters.has_runnable_target(repo) == 'no tox config or Makefile'
 
 
 def test_has_python_passes_with_pyproject(charm_cache: pathlib.Path):

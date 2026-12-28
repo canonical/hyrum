@@ -40,6 +40,12 @@ from typing import Protocol, runtime_checkable
 # patched run that follows. tox before 4.64 has no such setting and ignores it.
 _TOX_NO_VENV_REDIRECT = 'tox.venv_redirect=false'
 
+# tox-uv, which the charms that set a uv runner need, makes uv-venv-runner the
+# default for every environment that doesn't set one, so it would change how
+# all the other charms build their environments too: with uv's resolver, and
+# without pip. This is ``tox --runner``, which only sets that default.
+_TOX_DEFAULT_RUNNER = 'virtualenv'
+
 # Matches ANSI CSI escape sequences (the `ESC[…<final>` family pytest and
 # friends emit for colour). tox sets PY_COLORS=1 for its subprocesses and
 # charms hard-code the same in their tox.ini, so we can't reliably disable
@@ -129,9 +135,12 @@ def launch_failure(
 def subprocess_env() -> dict[str, str]:
     """Return hyrum's environment, with tox told not to write into the checkout.
 
-    Used for make as well as tox, since some charms' Makefiles call tox.
+    tox is also told to keep virtualenv as its default runner, unless the
+    environment already names one. Used for make as well as tox, since some
+    charms' Makefiles call tox.
     """
     env = dict(os.environ)
+    env.setdefault('TOX_DEFAULT_RUNNER', _TOX_DEFAULT_RUNNER)
     overrides = [o.strip() for o in env.get('TOX_OVERRIDE', '').split(';') if o.strip()]
     env['TOX_OVERRIDE'] = ';'.join([*overrides, _TOX_NO_VENV_REDIRECT])
     return env

@@ -1010,7 +1010,7 @@ def _add_check_subparser(
         choices=[c.value for c in runners.RunnerChoice],
         default=runners.RunnerChoice.AUTO.value,
         help=(
-            'auto = tox if tox.ini, else make; falls back if the target is missing. '
+            'auto = tox if tox is configured, else make; falls back if the target is missing. '
             '[default: auto]'
         ),
     )

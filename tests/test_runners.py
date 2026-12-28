@@ -125,6 +125,25 @@ def test_tox_runner_does_not_detect_without_tox_ini(tmp_path: pathlib.Path):
     assert not runners.ToxRunner.detect(tmp_path)
 
 
+def test_tox_runner_detects_tox_toml(tmp_path: pathlib.Path):
+    (tmp_path / 'tox.toml').write_text('[env.unit]\n')
+    assert runners.ToxRunner.detect(tmp_path)
+
+
+@pytest.mark.parametrize(
+    'pyproject',
+    ['[tool.tox.env.unit]\n', '[tool.tox]\nlegacy_tox_ini = """\n[testenv:unit]\n"""\n'],
+)
+def test_tox_runner_detects_tool_tox_in_pyproject(tmp_path: pathlib.Path, pyproject: str):
+    (tmp_path / 'pyproject.toml').write_text(pyproject)
+    assert runners.ToxRunner.detect(tmp_path)
+
+
+def test_tox_runner_does_not_detect_pyproject_without_tool_tox(tmp_path: pathlib.Path):
+    (tmp_path / 'pyproject.toml').write_text('[project]\nname = "c"\n\n[tool.ruff]\n')
+    assert not runners.ToxRunner.detect(tmp_path)
+
+
 async def test_tox_runner_pass(tmp_path: pathlib.Path, spawner: SpawnerFactory):
     spawner(FakeProc(returncode=0))
     result = await runners.ToxRunner(executable='tox').run(tmp_path, 'unit')
@@ -279,6 +298,29 @@ async def test_tox_runner_keeps_existing_tox_overrides(
         'testenv:unit.pass_env+=FOO',
         'tox.venv_redirect=false',
     ]
+
+
+async def test_tox_runner_keeps_virtualenv_as_the_default_runner(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    # tox-uv makes itself the default runner for every charm once installed.
+    monkeypatch.delenv('TOX_DEFAULT_RUNNER', raising=False)
+    fake = spawner(FakeProc(returncode=0))
+    await runners.ToxRunner().run(tmp_path, 'unit')
+    env = fake.kwargs[0]['env']
+    assert isinstance(env, dict)
+    assert env['TOX_DEFAULT_RUNNER'] == 'virtualenv'
+
+
+async def test_tox_runner_keeps_a_default_runner_from_the_environment(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv('TOX_DEFAULT_RUNNER', 'uv-venv-runner')
+    fake = spawner(FakeProc(returncode=0))
+    await runners.ToxRunner().run(tmp_path, 'unit')
+    env = fake.kwargs[0]['env']
+    assert isinstance(env, dict)
+    assert env['TOX_DEFAULT_RUNNER'] == 'uv-venv-runner'
 
 
 # ---- MakeRunner --------------------------------------------------------------
@@ -507,6 +549,18 @@ async def test_auto_prefers_tox_when_a_charm_has_both(
     # that holds the actual environments.
     (tmp_path / 'tox.ini').write_text('[testenv:unit]\n')
     (tmp_path / 'Makefile').write_text('unit:\n\ttrue\n')
+    spawner(FakeProc(returncode=0))
+    result = await runners.auto().run(tmp_path, 'unit')
+    assert result.runner == 'tox'
+    assert result.status is runners.RunStatus.PASSED
+
+
+async def test_auto_prefers_tox_toml_when_a_charm_has_both(
+    tmp_path: pathlib.Path, spawner: SpawnerFactory
+):
+    # canonical/discourse-k8s-operator: the Makefile has no unit target.
+    (tmp_path / 'tox.toml').write_text('[env.unit]\n')
+    (tmp_path / 'Makefile').write_text('lint:\n\ttrue\n')
     spawner(FakeProc(returncode=0))
     result = await runners.auto().run(tmp_path, 'unit')
     assert result.runner == 'tox'

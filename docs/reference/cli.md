@@ -63,7 +63,7 @@ hyrum check [OPTIONS] TARGET
 
 `--runner {auto,tox,make}`
 : Which runner backend to use.
-: `auto`: prefer tox if `tox.ini` is present, otherwise prefer make; fall back to the other backend if the requested target is absent.
+: `auto`: prefer tox if the charm configures it (in `tox.ini`, `tox.toml`, or a `[tool.tox]` table in `pyproject.toml`), otherwise prefer make; fall back to the other backend if the requested target is absent.
 : `tox`: always use tox.
 : `make`: always use make.
 : Default: `auto`
@@ -323,6 +323,9 @@ Exits `0` whatever the run contained: `show` displays a run, it does not gate on
 
 `NO_COLOR`
 : When set to a non-empty value (any value, not just `1`), suppresses ANSI styling in the summary table even on a tty. Setting it to the empty string leaves styling enabled.
+
+`TOX_DEFAULT_RUNNER`
+: The runner tox uses for an environment that doesn't set one. Hyrum sets it to `virtualenv` if it's not already set, because installing `tox-uv` would otherwise make that `uv-venv-runner`. An environment that sets a runner keeps it.
 
 `TOX_OVERRIDE`
 : Read and appended to by `--host-env-defaults` so that tox `pass_env` entries propagate into the testenv. See [Host prerequisites for fleet runs](#host-prerequisites-for-fleet-runs).

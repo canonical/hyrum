@@ -32,7 +32,7 @@ def by_name(name: str) -> type[base.Runner]:
 class AutoRunner:
     """Picks a runner per repo and falls back if the target is not present.
 
-    Order: prefer tox where ``tox.ini`` exists, otherwise make. If the
+    Order: prefer tox where it is configured, otherwise make. If the
     primary runner reports ``no_target`` — or could not be launched at
     all — the secondary is tried, so that a charm with both files but the
     target only on the other side still runs.

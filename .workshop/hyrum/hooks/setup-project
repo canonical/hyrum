@@ -17,7 +17,10 @@ uv sync --all-groups
 # handful of charms' tox environments call. `make` comes from build-essential
 # in setup-base; neither of these is a dependency of hyrum itself. They go in
 # /opt/hyrum rather than ~/.local/bin because the check user runs them too.
+# tox-uv is for the charms whose environments set a uv runner, and few of them
+# list it in tox's `requires`, which is what would otherwise install it. hyrum
+# keeps virtualenv as tox's default runner for the others.
 export UV_TOOL_DIR=/opt/hyrum/tools
 export UV_TOOL_BIN_DIR=/opt/hyrum/bin
-uv tool install tox
+uv tool install tox --with tox-uv
 uv tool install poetry

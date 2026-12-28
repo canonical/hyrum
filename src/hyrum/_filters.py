@@ -12,6 +12,8 @@ import pathlib
 import re
 from collections.abc import Callable
 
+from hyrum import _tox_config
+
 SkipReason = str | None
 Filter = Callable[[pathlib.Path], SkipReason]
 
@@ -71,15 +73,15 @@ def not_legacy(repo: pathlib.Path) -> SkipReason:
 
 
 def has_runnable_target(repo: pathlib.Path) -> SkipReason:
-    """Skip charms with neither ``tox.ini`` nor ``Makefile``.
+    """Skip charms with neither a tox configuration nor a ``Makefile``.
 
     The runner layer will refine this further (e.g. detecting a specific
     tox env or make target), but this catches charms that obviously
     cannot be driven by any supported runner.
     """
-    if (repo / 'tox.ini').exists() or (repo / 'Makefile').exists():
+    if _tox_config.find(repo) is not None or (repo / 'Makefile').exists():
         return None
-    return 'no tox.ini or Makefile'
+    return 'no tox config or Makefile'
 
 
 def has_python(repo: pathlib.Path) -> SkipReason:
